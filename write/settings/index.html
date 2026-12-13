@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf9f5" />
+    <title>个人设置 · 念</title>
+    <script>
+      try {
+        var p = JSON.parse(localStorage.getItem('garden_prefs') || '{}');
+        if (p && p.theme === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#191816');
+        }
+        if (localStorage.getItem('nian_cached_user_v1')) {
+          document.documentElement.classList.add('has-cached-user');
+        }
+      } catch (e) {}
+    </script>
+    <link rel="icon" type="image/png" sizes="64x64" href="/nian/assets/icons/nian-favicon-64.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/nian/assets/icons/nian-icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="/nian/assets/icons/nian-icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/nian/assets/icons/nian-icon-180.png" />
+    <link rel="stylesheet" href="/nian/assets/garden/settings.css" />
+  </head>
+  <body>
+    <div class="settings-shell">
+      <header class="settings-topbar">
+        <a class="icon-nav-btn icon-write-nav" href="/nian/write/?new=1" aria-label="写" title="写">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l6.2 9.4-3.7 6.1H9.5l-3.7-6.1L12 3z" />
+            <line x1="12" y1="3" x2="12" y2="11.2" />
+            <circle cx="12" cy="12.5" r="1.25" />
+            <line x1="8.5" y1="21" x2="15.5" y2="21" />
+          </svg>
+        </a>
+        <a class="icon-nav-btn" href="/nian" aria-label="首页" title="首页">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 10.8L12 4.2l8 6.6" />
+            <path d="M6.2 9.6V19a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V9.6" />
+          </svg>
+        </a>
+      </header>
+
+      <main id="settings-app">
+        <div class="settings-header">
+          <h1 class="settings-title">设置</h1>
+          <div id="account-meta" class="settings-account-meta">
+            <span id="account-dot" class="account-dot" aria-hidden="true"></span>
+            <span id="account-meta-text"></span>
+          </div>
+        </div>
+
+        <!-- Admin-only clean 2-tab switcher (hidden for regular authors) -->
+        <nav id="settings-tabs" class="settings-tabs hidden" role="tablist" aria-label="设置分区">
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab is-active"
+            data-settings-tab="personal"
+            aria-selected="true"
+          >个人</button>
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab"
+            data-settings-tab="admin"
+            aria-selected="false"
+          >管理</button>
+        </nav>
+
+        <!-- ==================== TAB 1: PERSONAL ==================== -->
+        <div id="settings-panel-personal" class="settings-sections">
+          <!-- Profile Identity Card (signature preview + visible 12-color palette; nickname input collapsible) -->
+          <section class="settings-card">
+            <header class="card-head card-head--inline">
+              <div class="card-head-main">
+                <h2 class="card-title">落款与代表色</h2>
+                <p class="card-desc">附于每段思考文末的个人印记，修改后同步更新历史落款</p>
+              </div>
+              <button
+                id="profile-edit-toggle"
+                type="button"
+                class="disclosure-pill"
+                aria-expanded="false"
+                aria-controls="profile-edit-drawer"
+              >
+                <span class="disclosure-pill-label">改昵称</span>
+                <span class="disclosure-chevron" aria-hidden="true">▾</span>
+              </button>
+            </header>
+
+            <div class="card-body">
+              <div class="essay-preview-box essay-preview-box--standalone">
+                <p class="essay-preview-sample">这是一段落在纸上的短念，落款将以所选颜色轻声附在文末。</p>
+                <div class="essay-preview-footer">
+                  <div class="essay-preview-label-group">
+                    <span class="essay-preview-label">落款预览</span>
+                    <button
+                      id="preview-theme-toggle"
+                      class="preview-theme-btn theme-toggle"
+                      type="button"
+                      aria-label="切换夜间模式预览"
+                      title="切换夜间模式"
+                    >
+                      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19.43 13.58A7.6 7.6 0 1 1 10.42 4.57a6.8 6.8 0 0 0 9.01 9.01z" />
+                      </svg>
+                      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4.2" />
+                        <line x1="12" y1="2.8" x2="12" y2="5" />
+                        <line x1="12" y1="19" x2="12" y2="21.2" />
+                        <line x1="2.8" y1="12" x2="5" y2="12" />
+                        <line x1="19" y1="12" x2="21.2" y2="12" />
+                        <line x1="5.5" y1="5.5" x2="7.1" y2="7.1" />
+                        <line x1="16.9" y1="16.9" x2="18.5" y2="18.5" />
+                        <line x1="18.5" y1="5.5" x2="16.9" y2="7.1" />
+                        <line x1="7.1" y1="16.9" x2="5.5" y2="18.5" />
+                      </svg>
+                    </button>
+                  </div>
+                  <span id="sig-preview" class="sig-preview">
+                    <span id="sig-preview-dot" class="sig-preview-dot"></span>
+                    <span id="sig-preview-name">昵称</span>
+                    <span class="sig-preview-sep">·</span>
+                    <span id="sig-preview-time">2026.12.01 01:40</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="profile-color-block">
+                <div class="field-label">
+                  <span>代表颜色</span>
+                  <span class="field-hint">灰斜线表示已被其他作者选用</span>
+                </div>
+                <div id="profile-color-picker" class="color-dot-grid" role="radiogroup" aria-label="代表颜色"></div>
+                <div id="profile-color-actions" class="profile-color-actions hidden">
+                  <span id="profile-color-msg" class="action-msg" role="status"></span>
+                  <div class="drawer-action-btns">
+                    <button id="profile-color-reset" class="btn-secondary" type="button">还原</button>
+                    <button id="profile-color-save" class="btn-primary" type="button">保存颜色</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="profile-edit-drawer" class="settings-drawer hidden">
+                <form id="profile-form" autocomplete="off">
+                  <div class="field-group">
+                    <label class="field-label" for="profile-name">
+                      <span>落款昵称</span>
+                      <span class="field-hint">最多 24 字</span>
+                    </label>
+                    <input
+                      id="profile-name"
+                      class="text-input"
+                      type="text"
+                      maxlength="24"
+                      placeholder="你的署名"
+                      required
+                    />
+                  </div>
+
+                  <div class="card-actions">
+                    <span id="profile-msg" class="action-msg" role="status"></span>
+                    <div class="drawer-action-btns">
+                      <button id="profile-edit-cancel" class="btn-secondary" type="button">收起</button>
+                      <button id="profile-save" class="btn-primary" type="submit">保存资料</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Personal 9-Slot Emoji Picker (36 select 9) -->
+              <div class="drawer-section" id="user-emoji-section">
+                <button
+                  id="user-emoji-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="user-emoji-drawer"
+                >
+                  <span class="drawer-row-title">常用表情（36 选 9）</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="user-emoji-drawer" class="settings-drawer hidden">
+                  <p class="site-admin-hint">从全站 36 枚表情中挑选最多 9 枚放进你的写作工具栏（3×3）；正文阅读时全站 36 枚均正常显示。</p>
+                  <div id="user-emoji-selected-preview" class="user-emoji-selected-bar"></div>
+                  <div id="user-emoji-grid" class="emoji-grid-36" role="group" aria-label="挑选常用表情"></div>
+                  <div class="card-actions">
+                    <span id="user-emoji-msg" class="action-msg" role="status"></span>
+                    <button id="user-emoji-reset" class="btn-secondary" type="button">恢复默认</button>
+                    <button id="user-emoji-save" class="btn-primary" type="button">保存我的 9 枚表情</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Reading & Typography Preferences -->
+          <section class="settings-card">
+            <header class="card-head">
+              <h2 class="card-title">阅读与排版</h2>
+            </header>
+
+            <div class="card-body">
+              <div class="pref-toggle-row">
+                <div class="pref-toggle-info">
+                  <div class="pref-toggle-name">仅看自己（隔离模式）</div>
+                  <div class="pref-toggle-desc">开启后仅展示你自己的笔记与含自己文章的标签</div>
+                </div>
+                <label class="toggle-switch" aria-label="仅看自己隔离模式">
+                  <input id="pref-isolation-toggle" type="checkbox" checked />
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+
+              <div class="pref-toggle-row action-row-divider">
+                <div class="pref-toggle-info">
+                  <div class="pref-toggle-name">段落首行缩进</div>
+                  <div class="pref-toggle-desc">阅读页与书写页的每一段行首空两个汉字宽度</div>
+                </div>
+                <label class="toggle-switch" aria-label="段落首行缩进">
+                  <input id="pref-indent-toggle" type="checkbox" checked />
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <header class="card-head">
+              <h2 class="card-title">数据备份</h2>
+            </header>
+            <div class="card-body">
+              <!-- Export Backup -->
+              <div class="action-row">
+                <div class="action-row-info">
+                  <div class="action-row-name">导出备份</div>
+                  <div id="export-desc" class="action-row-desc">随时将你的全部记录与标签导出至本地留档</div>
+                </div>
+                <div class="action-row-buttons">
+                  <button id="export-md-btn" class="btn-secondary" type="button">Markdown</button>
+                  <button id="export-json-btn" class="btn-secondary" type="button">JSON</button>
+                </div>
+              </div>
+
+              <!-- Import Backup (JSON) -->
+              <div class="action-row action-row-divider">
+                <div class="action-row-info">
+                  <div class="action-row-name">导入恢复</div>
+                  <div id="import-desc" class="action-row-desc">导入「念」导出的 JSON 备份文件，自动跳过重复记录</div>
+                </div>
+                <div class="action-row-buttons">
+                  <input id="import-json-input" type="file" accept=".json,application/json" class="hidden" />
+                  <button id="import-json-btn" class="btn-secondary" type="button">选择 JSON</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <header class="card-head">
+              <h2 class="card-title">账号与安全</h2>
+            </header>
+
+            <div class="card-body">
+              <!-- Collapsible Password Row -->
+              <div class="action-row">
+                <div class="action-row-info">
+                  <div class="action-row-name">登录密码</div>
+                  <div id="pw-card-desc" class="action-row-desc">密码经加盐哈希加密保存，更新后保持当前登录状态</div>
+                </div>
+                <div class="action-row-buttons">
+                  <button
+                    id="pw-drawer-toggle"
+                    type="button"
+                    class="disclosure-pill"
+                    aria-expanded="false"
+                    aria-controls="pw-drawer"
+                  >
+                    <span class="disclosure-pill-label">修改</span>
+                    <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="pw-drawer" class="settings-drawer hidden">
+                <form id="password-form" autocomplete="off">
+                  <div id="pw-current-group" class="field-group">
+                    <label class="field-label" for="pw-current">当前密码</label>
+                    <input
+                      id="pw-current"
+                      class="text-input"
+                      type="password"
+                      autocomplete="current-password"
+                      placeholder="输入当前使用的密码"
+                      required
+                    />
+                  </div>
+
+                  <div class="field-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="pw-new">
+                        <span>新密码</span>
+                        <span class="field-hint">至少 6 位</span>
+                      </label>
+                      <input
+                        id="pw-new"
+                        class="text-input"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="6"
+                        placeholder="设置新密码"
+                        required
+                      />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="pw-confirm">确认新密码</label>
+                      <input
+                        id="pw-confirm"
+                        class="text-input"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="6"
+                        placeholder="再次输入新密码"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div class="card-actions">
+                    <span id="pw-msg" class="action-msg" role="status"></span>
+                    <button id="pw-save" class="btn-primary" type="submit">更新密码</button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Logout -->
+              <div class="action-row action-row-divider">
+                <div class="action-row-info">
+                  <div class="action-row-name">退出登录</div>
+                  <div class="action-row-desc">清除本机登录凭证与未同步的本地缓存</div>
+                </div>
+                <div class="action-row-buttons">
+                  <button id="logout-btn" class="btn-danger-outline" type="button">退出登录</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== TAB 2: ADMIN (Admin-only) ==================== -->
+        <div id="settings-panel-admin" class="settings-sections hidden">
+          <!-- Site Appearance, Icons, Emojis & Policies -->
+          <section id="site-admin-section" class="settings-card">
+            <header class="card-head">
+              <h2 class="card-title">站点外观与策略</h2>
+              <p class="card-desc">自定义站名、Logo、图标、表情库、访问私密性与注册模式，实时生效无需重新部署</p>
+            </header>
+
+            <div class="card-body">
+              <!-- Drawer 1: Basic Site Info & Timezone -->
+              <div class="drawer-section">
+                <button id="site-basic-toggle" type="button" class="drawer-row-trigger" aria-expanded="false" aria-controls="site-basic-drawer">
+                  <span class="drawer-row-title">站点名称、简介与时区</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="site-basic-drawer" class="settings-drawer hidden">
+                  <form id="site-basic-form" autocomplete="off">
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="site-name-input">站点名称</label>
+                        <input id="site-name-input" class="text-input" type="text" maxlength="32" placeholder="如 念" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="site-short-name-input">桌面简称（PWA）</label>
+                        <input id="site-short-name-input" class="text-input" type="text" maxlength="16" placeholder="如 念" />
+                      </div>
+                    </div>
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="site-write-title-input">书写页标题</label>
+                        <input id="site-write-title-input" class="text-input" type="text" maxlength="16" placeholder="如 写" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="site-tz-select">站点时区</label>
+                        <select id="site-tz-select" class="text-input">
+                          <option value="480|Asia/Shanghai|东八区">东八区 (UTC+8 · Asia/Shanghai)</option>
+                          <option value="540|Asia/Tokyo|UTC+9">东京 / 首尔 (UTC+9 · Asia/Tokyo)</option>
+                          <option value="600|Australia/Sydney|UTC+10">悉尼 (UTC+10 · Australia/Sydney)</option>
+                          <option value="0|UTC|UTC+0">伦敦 / UTC (UTC+0)</option>
+                          <option value="60|Europe/Berlin|UTC+1">柏林 / 巴黎 (UTC+1 · Europe/Berlin)</option>
+                          <option value="-300|America/New_York|UTC-5">美东 (UTC-5 · America/New_York)</option>
+                          <option value="-480|America/Los_Angeles|UTC-8">美西 (UTC-8 · America/Los_Angeles)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="site-desc-input">站点简介</label>
+                      <input id="site-desc-input" class="text-input" type="text" maxlength="160" placeholder="一册随时间自然生长的极简纯文字思考笔记。" />
+                    </div>
+                    <div class="card-actions">
+                      <span id="site-basic-msg" class="action-msg" role="status"></span>
+                      <button id="site-basic-save" class="btn-primary" type="submit">保存基本信息</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+
+              <!-- Drawer 2: Logo, Favicon, App Icons & Share Image Upload -->
+              <div class="drawer-section">
+                <button id="site-brand-toggle" type="button" class="drawer-row-trigger" aria-expanded="false" aria-controls="site-brand-drawer">
+                  <span class="drawer-row-title">Logo、Favicon 与 App 图标上传</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="site-brand-drawer" class="settings-drawer hidden">
+                  <div class="field-group">
+                    <label class="field-label" for="site-logo-mode">顶栏抬头样式</label>
+                    <select id="site-logo-mode" class="text-input">
+                      <option value="nian-svg">默认手绘「念」SVG</option>
+                      <option value="text">以站点名称文字展示</option>
+                      <option value="image">自定义上传 Logo 图片</option>
+                    </select>
+                  </div>
+                  <div class="brand-upload-row">
+                    <div id="brand-logo-preview" class="brand-preview-box"></div>
+                    <div class="brand-upload-controls">
+                      <div class="brand-upload-title">自定义顶栏 Logo</div>
+                      <div class="brand-upload-sub">支持 SVG / PNG / WebP / JPG / GIF（≤ 256 KB）</div>
+                      <label class="inline-check-label">
+                        <input id="site-logo-invert" type="checkbox" />
+                        <span>夜间模式自动反色</span>
+                      </label>
+                      <div class="brand-upload-btns">
+                        <input id="brand-logo-file" type="file" accept=".svg,.png,.webp,.jpg,.jpeg,.gif,image/*" class="hidden" />
+                        <button id="brand-logo-upload-btn" type="button" class="btn-secondary">上传 Logo</button>
+                        <button id="brand-logo-reset-btn" type="button" class="btn-secondary">恢复默认</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="brand-upload-row">
+                    <div id="brand-icon-preview" class="brand-preview-box"></div>
+                    <div class="brand-upload-controls">
+                      <div class="brand-upload-title">站点图标套装（Favicon / iOS / PWA App 图标）</div>
+                      <div class="brand-upload-sub">上传 1 份 SVG / PNG / WebP / JPG / GIF，自动生成 64 / 180 / 192 / 512 全端兼容尺寸</div>
+                      <div class="brand-upload-btns">
+                        <input id="brand-icon-file" type="file" accept=".svg,.png,.webp,.jpg,.jpeg,.gif,image/*" class="hidden" />
+                        <button id="brand-icon-upload-btn" type="button" class="btn-secondary">一键上传图标套装</button>
+                        <button id="brand-icon-reset-btn" type="button" class="btn-secondary">恢复默认</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="brand-upload-row">
+                    <div id="brand-share-preview" class="brand-preview-box"></div>
+                    <div class="brand-upload-controls">
+                      <div class="brand-upload-title">分享卡片封面图（微信 / OG 缩略图）</div>
+                      <div class="brand-upload-sub">未单独上传时自动复用 App 图标；支持多格式，自动生成 512px PNG</div>
+                      <div class="brand-upload-btns">
+                        <input id="brand-share-file" type="file" accept=".svg,.png,.webp,.jpg,.jpeg,.gif,image/*" class="hidden" />
+                        <button id="brand-share-upload-btn" type="button" class="btn-secondary">上传封面图</button>
+                        <button id="brand-share-reset-btn" type="button" class="btn-secondary">恢复默认</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card-actions">
+                    <span id="site-brand-msg" class="action-msg" role="status"></span>
+                    <button id="site-logo-mode-save" type="button" class="btn-primary">保存抬头样式</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Drawer 3: 36-Emoji Library & Custom Emoji Uploads -->
+              <div class="drawer-section">
+                <button id="site-emoji-toggle" type="button" class="drawer-row-trigger" aria-expanded="false" aria-controls="site-emoji-drawer">
+                  <span class="drawer-row-title">36 枚表情库与自定义表情</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="site-emoji-drawer" class="settings-drawer hidden">
+                  <div class="field-group">
+                    <label class="field-label" for="site-emoji-style">全站表情渲染风格</label>
+                    <select id="site-emoji-style" class="text-input">
+                      <option value="ink-wash">水墨淡彩（内置 36 枚原创 MIT SVG）</option>
+                      <option value="ink-line">纸墨细线（内置 36 枚极简线稿 SVG）</option>
+                      <option value="custom">自定义图片优先（未上传项回退水墨淡彩）</option>
+                      <option value="native">系统原生 Emoji（不替换图片）</option>
+                      <option value="off">关闭表情功能</option>
+                    </select>
+                  </div>
+                  <p class="site-admin-hint">轻点下方任意一枚表情，即可为其上传自定义图片（SVG / PNG / WebP / JPG / GIF，≤ 128 KB）或修改替代文字与触发 Emoji。自定义上传的素材版权由站点管理员自行负责。</p>
+                  <div id="admin-emoji-grid" class="emoji-grid-36"></div>
+                  <div id="admin-emoji-editor" class="admin-emoji-editor hidden">
+                    <div class="admin-emoji-editor-head">
+                      <div id="admin-emoji-edit-preview" class="brand-preview-box is-sm"></div>
+                      <div>
+                        <div id="admin-emoji-edit-title" class="brand-upload-title"></div>
+                        <div class="brand-upload-sub">修改后立即更新对应槽位的渲染与别名</div>
+                      </div>
+                    </div>
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="admin-emoji-label">显示名称</label>
+                        <input id="admin-emoji-label" class="text-input" type="text" maxlength="12" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="admin-emoji-char">触发 Emoji / 替代字</label>
+                        <input id="admin-emoji-char" class="text-input" type="text" maxlength="16" />
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="admin-emoji-aliases">别名（逗号分隔，选填）</label>
+                      <input id="admin-emoji-aliases" class="text-input" type="text" maxlength="48" placeholder="如 🫂" />
+                    </div>
+                    <div class="brand-upload-btns">
+                      <input id="admin-emoji-file" type="file" accept=".svg,.png,.webp,.jpg,.jpeg,.gif,image/*" class="hidden" />
+                      <button id="admin-emoji-upload-btn" type="button" class="btn-secondary">上传自定义图片</button>
+                      <button id="admin-emoji-reset-img-btn" type="button" class="btn-secondary">清除自定义图片</button>
+                      <button id="admin-emoji-save-meta-btn" type="button" class="btn-primary">保存该表情</button>
+                    </div>
+                  </div>
+                  <div class="card-actions">
+                    <span id="site-emoji-msg" class="action-msg" role="status"></span>
+                    <button id="site-emoji-style-save" type="button" class="btn-primary">保存风格设置</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Drawer 4: Privacy, Registration, Guest Banner, Ambient & Digest Template -->
+              <div class="drawer-section">
+                <button id="site-policy-toggle" type="button" class="drawer-row-trigger" aria-expanded="false" aria-controls="site-policy-drawer">
+                  <span class="drawer-row-title">私密模式、注册、访客横幅与细节开关</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="site-policy-drawer" class="settings-drawer hidden">
+                  <form id="site-policy-form" autocomplete="off">
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="site-visibility-select">整站访问模式</label>
+                        <select id="site-visibility-select" class="text-input">
+                          <option value="public_plaza">公开广场（未登录可看公开主题）</option>
+                          <option value="private_site">纯私密空间（必须登录后可读）</option>
+                        </select>
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="site-reg-mode-select">新作者注册模式</label>
+                        <select id="site-reg-mode-select" class="text-input">
+                          <option value="closed">关闭公开注册（仅管理员添加）</option>
+                          <option value="invite">邀请码注册（管理员发邀请链接）</option>
+                          <option value="open">开放注册（可配合二开钩子校验）</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="site-max-users-input">作者人数上限（默认 12）</label>
+                        <input id="site-max-users-input" class="text-input" type="number" min="1" max="1000" value="12" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="site-footer-home-select">底部「回到全站首页」</label>
+                        <select id="site-footer-home-select" class="text-input">
+                          <option value="auto">自动（仅主站模式显示）</option>
+                          <option value="true">始终显示</option>
+                          <option value="false">隐藏</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="policy-checks">
+                      <label class="inline-check-label">
+                        <input id="site-default-tag-public" type="checkbox" checked />
+                        <span>新建主题标签默认在广场公开</span>
+                      </label>
+                      <label class="inline-check-label">
+                        <input id="site-ambient-header" type="checkbox" checked />
+                        <span>开启列表首页顶部偶发自然微景</span>
+                      </label>
+                      <label class="inline-check-label">
+                        <input id="site-show-author-picker" type="checkbox" checked />
+                        <span>登录页展示作者头像快捷选择栏（关闭后改为手动输入账号）</span>
+                      </label>
+                      <label class="inline-check-label">
+                        <input id="site-guest-banner-enabled" type="checkbox" checked />
+                        <span>首页向未登录访客展示写作引导横幅</span>
+                      </label>
+                    </div>
+
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="site-guest-title">访客横幅标题</label>
+                        <input id="site-guest-title" class="text-input" type="text" maxlength="40" />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="site-footer-custom-text">页脚自定义附言（选填）</label>
+                        <input id="site-footer-custom-text" class="text-input" type="text" maxlength="120" placeholder="如个人版权或备案号" />
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="site-guest-desc">访客邀请的悬停提示</label>
+                      <input id="site-guest-desc" class="text-input" type="text" maxlength="120" />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="site-digest-subject-tpl">周报邮件标题模板（变量：{siteName} {noteCount} {charCount} {rangeLabel}）</label>
+                      <input id="site-digest-subject-tpl" class="text-input" type="text" maxlength="160" />
+                    </div>
+
+                    <div class="card-actions">
+                      <span id="site-policy-msg" class="action-msg" role="status"></span>
+                      <button id="site-policy-save" class="btn-primary" type="submit">保存策略设置</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Weekly Content Digest -->
+          <section id="digest-section" class="settings-card">
+            <header class="card-head card-head--inline">
+              <div class="card-head-main">
+                <h2 class="card-title">内容周报</h2>
+                <p class="card-desc">定时自动汇总过去 7 天全部笔记并发送，亦可自定义日期手动发信</p>
+              </div>
+            </header>
+
+            <div class="card-body">
+              <!-- Compact Auto-Digest Row: instant toggle + collapsible details -->
+              <div class="digest-auto-row">
+                <div class="digest-auto-summary">
+                  <div class="digest-auto-title-line">
+                    <span id="digest-status-dot" class="digest-dot is-off" aria-hidden="true"></span>
+                    <span id="digest-auto-title" class="action-row-name">每周三 10:00 自动发信</span>
+                  </div>
+                  <div id="digest-schedule-banner" class="digest-auto-sub" role="status">
+                    正在读取周报排期……
+                  </div>
+                </div>
+                <div class="digest-auto-controls">
+                  <button
+                    id="digest-config-toggle"
+                    type="button"
+                    class="disclosure-pill"
+                    aria-expanded="false"
+                    aria-controls="digest-config-drawer"
+                  >
+                    <span class="disclosure-pill-label">详细设置</span>
+                    <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                  </button>
+                  <label class="toggle-switch" aria-label="开启每周自动总结与发信" title="即时开关每周自动发信">
+                    <input id="digest-auto-toggle" type="checkbox" checked />
+                    <span class="toggle-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Collapsible Auto-Digest Details Drawer -->
+              <div id="digest-config-drawer" class="settings-drawer hidden">
+                <form id="digest-config-form" autocomplete="off">
+                  <div class="field-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="digest-schedule-weekday">发送日期</label>
+                      <select id="digest-schedule-weekday" class="text-input select-input">
+                        <option value="1">每周一</option>
+                        <option value="2">每周二</option>
+                        <option value="3" selected>每周三</option>
+                        <option value="4">每周四</option>
+                        <option value="5">每周五</option>
+                        <option value="6">每周六</option>
+                        <option value="0">每周日</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="digest-schedule-hour">
+                        <span>发送时间</span>
+                        <span class="field-hint">北京时间</span>
+                      </label>
+                      <select id="digest-schedule-hour" class="text-input select-input"></select>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <div class="field-label">
+                      <span>自动周报内容范围</span>
+                    </div>
+                    <div class="digest-scope-group" role="radiogroup" aria-label="自动周报内容范围">
+                      <label class="digest-scope-option">
+                        <input type="radio" name="digest-auto-scope" value="all" checked />
+                        <span>全部内容（含仅登录可见）</span>
+                      </label>
+                      <label class="digest-scope-option">
+                        <input type="radio" name="digest-auto-scope" value="public" />
+                        <span>仅广场公开内容</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <div class="field-label">
+                      <span>订阅收件人（站内作者）</span>
+                      <span class="field-hint">勾选已设置预留邮箱的作者</span>
+                    </div>
+                    <div id="digest-author-recipients" class="digest-recipient-chips"></div>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="digest-extra-recipients">
+                      <span>额外订阅邮箱</span>
+                      <span class="field-hint">选填 · 逗号或换行分隔</span>
+                    </label>
+                    <input
+                      id="digest-extra-recipients"
+                      class="text-input"
+                      type="text"
+                      placeholder="如 reader@example.com, friend@qq.com"
+                    />
+                  </div>
+
+                  <div class="card-actions">
+                    <span id="digest-config-msg" class="action-msg" role="status"></span>
+                    <button id="digest-config-save" class="btn-primary" type="submit">保存周报设置</button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Collapsible Manual Summary & Send -->
+              <div class="drawer-section">
+                <button
+                  id="digest-manual-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="digest-manual-drawer"
+                >
+                  <span class="drawer-row-title">手动总结与发信</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="digest-manual-drawer" class="settings-drawer hidden">
+                  <div class="digest-block-head">
+                    <span class="field-hint">选择任意起止日期生成预览或立即发信</span>
+                    <div class="digest-presets" role="group" aria-label="快捷日期范围">
+                      <button type="button" class="digest-preset-btn" data-digest-preset="last7">近 7 天</button>
+                      <button type="button" class="digest-preset-btn" data-digest-preset="lastCycle">上一周期</button>
+                      <button type="button" class="digest-preset-btn" data-digest-preset="thisMonth">本月</button>
+                    </div>
+                  </div>
+
+                  <div class="field-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="digest-start-date">开始日期</label>
+                      <input id="digest-start-date" class="text-input" type="date" required />
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="digest-end-date">结束日期</label>
+                      <input id="digest-end-date" class="text-input" type="date" required />
+                    </div>
+                  </div>
+
+                  <div class="digest-manual-meta-row">
+                    <div class="digest-scope-group" role="radiogroup" aria-label="本次汇总范围">
+                      <label class="digest-scope-option">
+                        <input type="radio" name="digest-manual-scope" value="all" checked />
+                        <span>全部内容</span>
+                      </label>
+                      <label class="digest-scope-option">
+                        <input type="radio" name="digest-manual-scope" value="public" />
+                        <span>仅广场公开</span>
+                      </label>
+                    </div>
+
+                    <button
+                      id="digest-manual-more-toggle"
+                      type="button"
+                      class="disclosure-link"
+                      aria-expanded="false"
+                      aria-controls="digest-manual-more-drawer"
+                    >
+                      <span>卷首语 / 指定收件人</span>
+                      <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                    </button>
+                  </div>
+
+                  <div id="digest-manual-more-drawer" class="settings-drawer settings-drawer--nested hidden">
+                    <div class="field-group">
+                      <label class="field-label" for="digest-custom-note">
+                        <span>卷首语</span>
+                        <span class="field-hint">选填 · 留空自动附上温情寄语</span>
+                      </label>
+                      <textarea
+                        id="digest-custom-note"
+                        class="text-input digest-textarea"
+                        rows="2"
+                        maxlength="400"
+                        placeholder="留空自动生成温情卷首语，或在这里写下你想说的话…"
+                      ></textarea>
+                    </div>
+
+                    <div class="field-group field-group--last">
+                      <label class="field-label" for="digest-manual-recipients">
+                        <span>临时指定收件人</span>
+                        <span class="field-hint">留空则发往默认订阅名单</span>
+                      </label>
+                      <input
+                        id="digest-manual-recipients"
+                        class="text-input"
+                        type="text"
+                        placeholder="输入指定邮箱（多个用逗号分隔）"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="digest-manual-actions">
+                    <span id="digest-manual-msg" class="action-msg" role="status"></span>
+                    <div class="digest-action-btns">
+                      <button id="digest-preview-btn" class="btn-secondary" type="button">生成预览</button>
+                      <button id="digest-send-btn" class="btn-primary" type="button">立即发送</button>
+                    </div>
+                  </div>
+
+                  <!-- Live Digest Preview -->
+                  <div id="digest-preview-box" class="digest-preview-box hidden">
+                    <div class="digest-preview-head">
+                      <div class="digest-preview-meta">
+                        <div id="digest-preview-subject" class="digest-preview-subject"></div>
+                        <div id="digest-preview-stats" class="digest-preview-stats"></div>
+                      </div>
+                      <div class="digest-preview-tools">
+                        <div class="digest-preview-tabs" role="tablist">
+                          <button type="button" class="digest-preview-tab is-active" data-preview-mode="html">信件预览</button>
+                          <button type="button" class="digest-preview-tab" data-preview-mode="text">纯文本</button>
+                        </div>
+                        <button id="digest-copy-text-btn" class="btn-secondary digest-copy-btn" type="button">复制文本</button>
+                        <button id="digest-preview-close" class="icon-nav-btn digest-preview-close" type="button" title="收起预览" aria-label="收起预览">×</button>
+                      </div>
+                    </div>
+                    <iframe
+                      id="digest-preview-frame"
+                      class="digest-preview-frame"
+                      title="周报邮件 HTML 预览"
+                      sandbox="allow-popups allow-popups-to-escape-sandbox"
+                    ></iframe>
+                    <textarea
+                      id="digest-preview-text"
+                      class="digest-preview-text hidden"
+                      readonly
+                      aria-label="周报纯文本预览"
+                    ></textarea>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Collapsible History Drawer -->
+              <div class="drawer-section">
+                <button
+                  id="digest-history-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="digest-history-drawer"
+                >
+                  <span class="drawer-row-title">
+                    <span>近期发送记录</span>
+                    <span id="digest-history-count" class="drawer-row-count">0 条</span>
+                  </span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="digest-history-drawer" class="drawer-row-body hidden">
+                  <ul id="digest-history-list" class="digest-history-list">
+                    <li class="digest-history-empty">暂无周报发送记录</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Authors Management (Compact single-line rows + collapsible Invite & Test Email) -->
+          <section id="authors-section" class="settings-card">
+            <header class="card-head">
+              <h2 class="card-title">作者与发信</h2>
+              <p class="card-desc">管理站内作者预留邮箱、邀请新作者及检测发信服务</p>
+            </header>
+
+            <div class="card-body">
+              <ul id="authors-list" class="authors-list"></ul>
+
+              <!-- Collapsible Invite New Author -->
+              <div class="drawer-section">
+                <button
+                  id="add-author-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="add-author-drawer"
+                >
+                  <span class="drawer-row-title">邀请新作者</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="add-author-drawer" class="settings-drawer hidden">
+                  <form id="add-author-form" autocomplete="off">
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="new-user-username">登录账号</label>
+                        <input
+                          id="new-user-username"
+                          class="text-input"
+                          type="text"
+                          maxlength="32"
+                          placeholder="如 friend"
+                          required
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="new-user-name">落款昵称</label>
+                        <input
+                          id="new-user-name"
+                          class="text-input"
+                          type="text"
+                          maxlength="24"
+                          placeholder="对方的署名"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div class="field-grid-2">
+                      <div class="field-group">
+                        <label class="field-label" for="new-user-pw">
+                          <span>初始密码</span>
+                          <span class="field-hint">至少 6 位</span>
+                        </label>
+                        <input
+                          id="new-user-pw"
+                          class="text-input"
+                          type="password"
+                          minlength="6"
+                          placeholder="对方登录后可修改"
+                          required
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label class="field-label" for="new-user-email">
+                          <span>预留邮箱</span>
+                          <span class="field-hint">选填 · 验证码登录</span>
+                        </label>
+                        <input
+                          id="new-user-email"
+                          class="text-input"
+                          type="email"
+                          maxlength="120"
+                          placeholder="如 name@qq.com"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="field-group">
+                      <div class="field-label">
+                        <span>初始代表色</span>
+                      </div>
+                      <div id="new-user-color-picker" class="color-dot-grid" role="radiogroup" aria-label="新作者代表颜色"></div>
+                    </div>
+
+                    <div class="card-actions">
+                      <span id="add-author-msg" class="action-msg" role="status"></span>
+                      <button id="add-author-btn" class="btn-primary" type="submit">添加作者</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+
+              <!-- Collapsible Invite Codes Management -->
+              <div class="drawer-section">
+                <button
+                  id="invites-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="invites-drawer"
+                >
+                  <span class="drawer-row-title">邀请链接与邀请码</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="invites-drawer" class="settings-drawer hidden">
+                  <p class="site-admin-hint">需在上方「站点外观与策略 → 新作者注册模式」选择「邀请码注册」后生效；受邀者可自行填写账号、昵称、密码与颜色加入。</p>
+                  <div class="invite-create-row">
+                    <input id="invite-note-input" class="text-input" type="text" maxlength="40" placeholder="备注（如 朋友名，选填）" />
+                    <select id="invite-hours-select" class="text-input invite-hours-select">
+                      <option value="24">24 小时有效</option>
+                      <option value="72" selected>3 天有效</option>
+                      <option value="168">7 天有效</option>
+                      <option value="0">长期有效</option>
+                    </select>
+                    <button id="invite-create-btn" type="button" class="btn-primary">生成邀请链接</button>
+                  </div>
+                  <div id="invite-latest-box" class="invite-latest-box hidden"></div>
+                  <ul id="invites-list" class="invites-list"></ul>
+                </div>
+              </div>
+
+              <!-- Collapsible Email Connectivity Test -->
+              <div class="drawer-section">
+                <button
+                  id="test-email-toggle"
+                  type="button"
+                  class="drawer-row-trigger"
+                  aria-expanded="false"
+                  aria-controls="test-email-drawer"
+                >
+                  <span class="drawer-row-title">发信连通性测试</span>
+                  <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                </button>
+                <div id="test-email-drawer" class="settings-drawer hidden">
+                  <form id="test-email-form" autocomplete="off">
+                    <p id="test-email-status" class="test-email-desc">验证 Resend 与域名发信是否畅通（多个邮箱可用逗号分隔）。</p>
+                    <div class="test-email-row">
+                      <input
+                        id="test-email-input"
+                        class="text-input"
+                        type="text"
+                        value=""
+                        placeholder="输入测试收件邮箱…"
+                      />
+                      <button id="test-email-btn" class="btn-secondary" type="submit">发送测试邮件</button>
+                    </div>
+                    <div id="test-email-msg" class="action-msg test-email-msg" role="status"></div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <div id="settings-loading" class="settings-loading">正在读取设置……</div>
+    </div>
+
+    <div id="export-modal" class="export-modal hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="export-modal-backdrop" data-close-export></div>
+      <div class="export-modal-card">
+        <div class="export-modal-head">
+          <h2 id="export-modal-title" class="export-modal-title">导出备份</h2>
+          <button type="button" class="icon-nav-btn" data-close-export aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <line x1="7" y1="7" x2="17" y2="17" />
+              <line x1="17" y1="7" x2="7" y2="17" />
+            </svg>
+          </button>
+        </div>
+        <p class="export-modal-hint">微信内置浏览器限制直接下载文件。可一键复制全部内容，或点击右上角「···」在系统浏览器打开后下载。</p>
+        <textarea id="export-modal-text" class="export-modal-text" readonly aria-label="备份内容"></textarea>
+        <div class="export-modal-actions">
+          <button type="button" class="btn-secondary" data-close-export>关闭</button>
+          <button id="export-copy-btn" type="button" class="btn-primary">复制全部内容</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/nian/assets/garden/settings.js"></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+# 本地开发环境变量模板（复制为 .dev.vars 后生效，.dev.vars 已被 .gitignore 忽略）
+# 下列变量全部为可选；不配置任何变量即可完整使用写作与阅读核心功能。
+
+# 会话签名密钥（建议生产环境配置为 32+ 字节随机字符串；未配置时自动在 D1 中生成）
+# SESSION_SECRET=
+
+# 可选：覆盖 site.config.js 中的站点配置
+# SITE_ORIGIN=https://notes.example.com
+# SITE_NAME=念
+# SITE_DESCRIPTION=一册随时间自然生长的极简纯文字思考笔记。
+# SITE_HOST_DISPLAY=notes.example.com
+# SITE_DOMAIN_DISPLAY=notes.example.com
+
+# 可选：Resend 邮件发信服务（启用邮箱验证码登录与定时内容周报）
+# RESEND_API_KEY=re_xxxxxxxxx
+# RESEND_FROM=念 <noreply@example.com>
+
+# 可选：微信公众平台 JS-SDK 分享签名
+# WX_APPID=
+# WX_APPSECRET=

@@ -1,0 +1,18 @@
+{
+  "name": "nian-notes",
+  "version": "2.11.0",
+  "private": true,
+  "type": "module",
+  "description": "「念」—— 极简纯文字思考笔记（Cloudflare Workers + D1，零前端构建）",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "prepare:dist": "node scripts/prepare-deploy.mjs",
+    "dev": "node scripts/prepare-deploy.mjs && npx wrangler dev",
+    "deploy": "node scripts/prepare-deploy.mjs && npx wrangler deploy",
+    "backup": "node scripts/backup-notes.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

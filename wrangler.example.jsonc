@@ -1,0 +1,54 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "my-nian-notes",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-30",
+  "keep_vars": true,
+  "placement": {
+    "mode": "smart"
+  },
+  "assets": {
+    "directory": ".deploy_dist",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/nian",
+      "/nian/",
+      "/nian/index.html",
+      "/nian/dates",
+      "/nian/dates/",
+      "/nian/dates/index.html",
+      "/nian/authors",
+      "/nian/authors/",
+      "/nian/authors/index.html",
+      "/nian/stars",
+      "/nian/stars/",
+      "/nian/stars/index.html",
+      "/nian/bookmarks",
+      "/nian/bookmarks/",
+      "/nian/bookmarks/index.html",
+      "/nian/write",
+      "/nian/write/",
+      "/nian/write/index.html",
+      "/nian/write/manifest.webmanifest",
+      "/nian/write/settings",
+      "/nian/write/settings/",
+      "/nian/write/settings/index.html"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nian-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  }
+}

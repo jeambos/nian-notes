@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#faf9f5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="念" />
+    <title>写</title>
+    <meta name="description" content="随时落笔的一页空白圆点纸 · 念" />
+    <meta itemprop="name" content="写 · 念" />
+    <meta itemprop="description" content="随时落笔的一页空白圆点纸 · 念" />
+    <meta itemprop="image" content="/nian/assets/icons/nian-icon-512.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="念" />
+    <meta property="og:title" content="写 · 念" />
+    <meta property="og:description" content="随时落笔的一页空白圆点纸 · 念" />
+    <meta property="og:image" content="/nian/assets/icons/nian-icon-512.png" />
+    <meta property="og:url" content="/nian/write/" />
+    <meta name="twitter:card" content="summary" />
+    <script>
+      try {
+        var p = JSON.parse(localStorage.getItem('garden_prefs') || '{}');
+        if (p && p.theme === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#191816');
+        }
+      } catch (e) {}
+    </script>
+    <link rel="manifest" href="/nian/write/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/nian/assets/icons/nian-favicon-64.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/nian/assets/icons/nian-icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="/nian/assets/icons/nian-icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/nian/assets/icons/nian-icon-180.png" />
+    <link rel="stylesheet" href="/nian/assets/garden/write.css" />
+  </head>
+  <body>
+    <div aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;">
+      <img src="/nian/assets/icons/nian-icon-512.png" alt="" width="300" height="300" />
+    </div>
+    <div class="write-shell">
+      <header id="write-topbar" class="write-topbar">
+        <div class="topbar-group topbar-left">
+          <a id="topbar-home-link" class="icon-nav-btn" href="/nian" aria-label="首页" title="首页">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 10.8L12 4.2l8 6.6" />
+              <path d="M6.2 9.6V19a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V9.6" />
+            </svg>
+          </a>
+          <button id="step-back-btn" class="icon-btn hidden" type="button">← 上一步</button>
+
+          <!-- Collapsible Typography Bar (on left alongside nav, expands rightward) -->
+          <div id="compose-controls" class="compose-controls hidden">
+            <div id="typo-bar" class="typo-bar">
+              <button
+                id="typo-trigger"
+                class="icon-nav-btn typo-trigger"
+                type="button"
+                aria-expanded="false"
+                aria-label="字体与字号"
+                title="字体与字号"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="3.2" x2="12" y2="5.8" />
+                  <path d="M5.2 9.2V6.4h13.6v2.8" />
+                  <path d="M8.5 10.6h6.6l-3.1 2.7v5.4c0 1.3-.7 2-2.1 1.7" />
+                  <line x1="5.2" y1="15.2" x2="18.8" y2="15.2" />
+                </svg>
+              </button>
+
+              <div id="typo-panel" class="typo-panel hidden" role="group" aria-label="字体与字号设置">
+                <button id="typo-close" type="button" class="typo-btn typo-close-btn" title="收起" aria-label="收起">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <line x1="7" y1="7" x2="17" y2="17" />
+                    <line x1="17" y1="7" x2="7" y2="17" />
+                  </svg>
+                </button>
+                <span class="typo-divider" aria-hidden="true"></span>
+                <button type="button" class="typo-btn" data-font="sans" title="无衬线">黑</button>
+                <button type="button" class="typo-btn" data-font="serif" title="衬线体">宋</button>
+                <button type="button" class="typo-btn" data-font="kai" title="楷体">楷</button>
+                <span class="typo-divider" aria-hidden="true"></span>
+                <button id="size-toggle" type="button" class="typo-btn typo-size-btn" title="切换字号" aria-label="切换字号">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.8 18.5L6.1 10.8l3.3 7.7" />
+                    <line x1="4" y1="16" x2="8.2" y2="16" />
+                    <path d="M11 18.5L16 5.5l5 13" />
+                    <line x1="12.8" y1="14.4" x2="19.2" y2="14.4" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Info icon (circled i): sits right of SVG 「字」 so hiding on input never shifts left icons -->
+          <button
+            id="info-trigger"
+            class="icon-nav-btn hidden"
+            type="button"
+            aria-label="使用说明"
+            title="使用说明"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.6" />
+              <line x1="12" y1="11.2" x2="12" y2="16.2" />
+              <circle cx="12" cy="8.1" r="0.8" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+
+          <span id="batch-edit-pill" class="batch-edit-pill hidden">编辑本批次</span>
+        </div>
+
+        <div class="topbar-center">
+          <div class="draft-center-anchor">
+            <button
+              id="draft-status-btn"
+              class="draft-status-btn is-local hidden"
+              type="button"
+              aria-label="草稿保存状态"
+              title="草稿保存状态"
+            >
+              <!-- Hollow outline chubby tilted writing fountain pen -->
+              <svg class="pen-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16.2 3.6c1.1-1.1 2.9-1.1 4 0 1.1 1.1 1.1 2.9 0 4l-8.9 8.9-5.8 2 2-5.8 8.7-9.1z" />
+                <line x1="13.9" y1="5.9" x2="17.9" y2="9.9" />
+                <line x1="7.8" y1="12.6" x2="11.4" y2="16.2" />
+              </svg>
+              <!-- Solid filled chubby tilted writing fountain pen -->
+              <svg class="pen-solid" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M16.2 3.5c1.2-1.2 3.1-1.2 4.3 0 1.2 1.2 1.2 3.1 0 4.3l-9 9-6.1 2.1 2.1-6.1 8.7-9.3z" fill="currentColor" />
+                <line x1="13.8" y1="5.8" x2="18.1" y2="10.1" stroke="var(--paper-bg)" stroke-width="1.4" stroke-linecap="round" />
+                <line x1="7.7" y1="12.5" x2="11.5" y2="16.3" stroke="var(--paper-bg)" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button
+              id="draft-undo-btn"
+              class="draft-undo-btn hidden"
+              type="button"
+              aria-label="撤销清空，恢复原内容"
+              title="撤销清空，恢复原内容"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 14L4 9l5-5" />
+                <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="topbar-group topbar-right">
+          <button
+            id="theme-toggle"
+            class="icon-nav-btn theme-toggle hidden"
+            type="button"
+            aria-label="切换夜间模式"
+            title="夜间模式"
+          >
+            <!-- Moon icon: shown in light mode (open airy crescent) -->
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19.43 13.58A7.6 7.6 0 1 1 10.42 4.57a6.8 6.8 0 0 0 9.01 9.01z" />
+            </svg>
+            <!-- Sun icon: shown in dark mode -->
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <line x1="12" y1="2.8" x2="12" y2="5" />
+              <line x1="12" y1="19" x2="12" y2="21.2" />
+              <line x1="2.8" y1="12" x2="5" y2="12" />
+              <line x1="19" y1="12" x2="21.2" y2="12" />
+              <line x1="5.5" y1="5.5" x2="7.1" y2="7.1" />
+              <line x1="16.9" y1="16.9" x2="18.5" y2="18.5" />
+              <line x1="18.5" y1="5.5" x2="16.9" y2="7.1" />
+              <line x1="7.1" y1="16.9" x2="5.5" y2="18.5" />
+            </svg>
+          </button>
+          <a id="author-badge" class="author-badge hidden" href="/nian/write/settings/" title="个人设置">
+            <span class="author-dot" aria-hidden="true"></span>
+            <span id="author-name"></span>
+          </a>
+          <button
+            id="update-app-btn"
+            class="update-app-btn hidden"
+            type="button"
+            title="发现新版本，点击先保存草稿再更新"
+            aria-label="发现新版本，点击更新"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V6" />
+              <polyline points="7.5 10.5 12 6 16.5 10.5" />
+              <line x1="6" y1="19.5" x2="18" y2="19.5" />
+            </svg>
+            <span id="update-app-label">更新</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- First-run Setup View (only shown when 0 users exist in D1) -->
+      <section id="setup-view" class="login-panel hidden">
+        <h1 class="login-title">开启「念」</h1>
+        <p class="login-hint">设置第一位作者的账号、落款昵称与代表颜色，完成后即可开始书写。</p>
+        <form id="setup-form" autocomplete="off">
+          <div class="login-field">
+            <input id="setup-username" type="text" placeholder="登录账号（如 admin）" maxlength="32" required />
+          </div>
+          <div class="login-field">
+            <input id="setup-name" type="text" placeholder="落款昵称（显示在文末）" maxlength="24" required />
+          </div>
+          <div class="login-field">
+            <input id="setup-password" type="password" placeholder="设置密码（至少 6 位）" minlength="6" required />
+          </div>
+          <div class="login-field">
+            <input id="setup-password2" type="password" placeholder="再次输入密码" minlength="6" required />
+          </div>
+          <div id="setup-color-picker" class="color-dot-grid" role="radiogroup" aria-label="代表颜色"></div>
+          <button id="setup-submit" class="login-submit" type="submit">创建并进入笔记本</button>
+          <div id="setup-error" class="login-error" role="alert"></div>
+        </form>
+      </section>
+
+      <!-- Login View -->
+      <section id="login-view" class="login-panel hidden">
+        <h1 class="login-title login-title--logo" aria-label="念">
+          <svg class="nian-logo-svg" viewBox="0 0 56 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <g stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23.5 5.4 C18.4 12.4 11.8 17.8 4.8 21.0" />
+              <path d="M23.5 5.4 C28.8 12.0 35.2 17.2 42.0 20.4" />
+              <path d="M13.6 21.4 L32.2 21.4 L25.0 29.0" />
+              <path d="M15.4 32.4 C15.4 38.6 18.6 40.8 26.2 40.8 C30.6 40.8 32.3 39.5 32.8 36.8" />
+            </g>
+            <g stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.8 14.4 C23.0 15.3 24.0 16.2 24.8 17.1" />
+              <path d="M10.4 33.8 C9.5 36.5 8.4 38.5 6.8 39.9" />
+              <path d="M36.6 33.0 C38.5 35.1 40.1 37.3 41.0 39.2" />
+            </g>
+            <circle cx="23.8" cy="33.4" r="2.35" fill="var(--accent)" />
+            <circle cx="49.2" cy="38.4" r="2.65" stroke="var(--accent)" stroke-width="1.25" opacity="0.76" />
+          </svg>
+        </h1>
+        <p id="login-hint" class="login-hint">输入密码进入空白画布，一次登录即可长期保持。</p>
+
+        <div id="login-author-tabs" class="login-author-tabs hidden" role="tablist" aria-label="选择作者"></div>
+
+        <form id="login-form" autocomplete="on">
+          <div id="username-field" class="login-field">
+            <label for="login-username">账号</label>
+            <input
+              id="login-username"
+              type="text"
+              name="username"
+              autocomplete="username"
+              placeholder="账号（单人时可留空）"
+            />
+          </div>
+          <div class="login-field">
+            <label for="login-password">密码</label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button id="login-submit" class="login-submit" type="submit">进入笔记本</button>
+        </form>
+
+        <form id="otp-form" class="otp-form hidden" autocomplete="off">
+          <div class="otp-recipient-card">
+            <div class="otp-recipient-info">
+              <svg class="otp-mail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3.5" y="5.5" width="17" height="13" rx="2.2" />
+                <path d="M4.2 7l7.8 5.6L19.8 7" />
+              </svg>
+              <span id="otp-masked-email" class="otp-masked-email"></span>
+            </div>
+            <button id="otp-send-btn" class="otp-send-btn" type="button">发送验证码</button>
+          </div>
+
+          <div class="otp-boxes-section">
+            <div class="otp-boxes-label">输入邮件中的 6 位数字验证码</div>
+            <div class="otp-boxes-wrap">
+              <input
+                id="otp-code-input"
+                class="otp-hidden-input"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="6"
+                autocomplete="one-time-code"
+                aria-label="6 位数字验证码"
+              />
+              <div id="otp-boxes" class="otp-boxes" aria-hidden="true">
+                <span class="otp-box"></span>
+                <span class="otp-box"></span>
+                <span class="otp-box"></span>
+                <span class="otp-box"></span>
+                <span class="otp-box"></span>
+                <span class="otp-box"></span>
+              </div>
+            </div>
+          </div>
+
+          <button id="otp-submit" class="login-submit" type="submit" disabled>验证并进入笔记本</button>
+        </form>
+
+        <div id="login-mode-row" class="login-mode-row hidden">
+          <button id="login-mode-toggle" class="login-mode-toggle" type="button">
+            首次登录或忘记密码？用邮箱验证码进入
+          </button>
+        </div>
+
+        <div id="login-register-row" class="register-mode-row hidden">
+          <button id="open-register-btn" class="login-mode-toggle" type="button">
+            使用邀请码加入
+          </button>
+        </div>
+
+        <div id="login-error" class="login-error" role="alert"></div>
+      </section>
+
+      <!-- Self-Registration View (only active when registrationMode is 'invite' or 'open') -->
+      <section id="register-view" class="login-panel hidden">
+        <h1 id="register-title" class="login-title">加入「念」</h1>
+        <p id="register-hint" class="login-hint">设置你的登录账号、落款昵称与代表颜色，即可开始书写。</p>
+        <p id="register-invite-status" class="register-invite-hint hidden"></p>
+        <form id="register-form" autocomplete="off">
+          <div id="register-invite-field" class="login-field hidden">
+            <input id="register-invite-code" type="text" placeholder="邀请码" maxlength="32" />
+          </div>
+          <div class="login-field">
+            <input id="register-username" type="text" placeholder="登录账号（1-32 字）" maxlength="32" required />
+          </div>
+          <div class="login-field">
+            <input id="register-name" type="text" placeholder="落款昵称（显示在文末）" maxlength="24" required />
+          </div>
+          <div class="login-field">
+            <input id="register-password" type="password" placeholder="设置密码（至少 6 位）" minlength="6" required />
+          </div>
+          <div class="login-field">
+            <input id="register-password2" type="password" placeholder="再次输入密码" minlength="6" required />
+          </div>
+          <div class="login-field">
+            <input id="register-email" type="email" placeholder="预留邮箱（可选，用于忘记密码登录）" maxlength="120" />
+          </div>
+          <div id="register-color-picker" class="color-dot-grid" role="radiogroup" aria-label="代表颜色"></div>
+          <button id="register-submit" class="login-submit" type="submit">完成注册并进入笔记本</button>
+          <div id="register-error" class="login-error" role="alert"></div>
+        </form>
+        <div class="register-mode-row">
+          <button id="back-to-login-btn" class="login-mode-toggle" type="button">已有账号？返回登录</button>
+        </div>
+      </section>
+
+      <!-- Step 1: Pure Compose Canvas -->
+      <main id="compose-view" class="notebook-main hidden">
+        <div id="reply-quote-banner" class="reply-quote-banner hidden" aria-label="引用回复原文"></div>
+        <div
+          id="note-input"
+          class="notebook-editor"
+          contenteditable="plaintext-only"
+          role="textbox"
+          aria-multiline="true"
+          aria-label="撰写内容"
+          data-placeholder="此刻的想法……"
+          spellcheck="false"
+        ></div>
+      </main>
+
+      <!-- Step 1 Bottom Toolbar -->
+      <footer id="compose-toolbar" class="write-toolbar hidden">
+        <div class="format-tools" role="group" aria-label="插入格式">
+          <span class="format-tools-label">插入</span>
+          <button
+            type="button"
+            class="fmt-btn fmt-btn-bold"
+            data-fmt="bold"
+            title="粗体 (**文字**) · Ctrl+B"
+            aria-label="粗体"
+          >
+            B
+          </button>
+          <button
+            type="button"
+            class="fmt-btn fmt-btn-italic"
+            data-fmt="italic"
+            title="斜体 (*文字*) · Ctrl+I"
+            aria-label="斜体"
+          >
+            I
+          </button>
+          <button
+            type="button"
+            class="fmt-btn fmt-btn-quote"
+            data-fmt="quote"
+            title="行内引文 (`文字`) · Ctrl+E"
+            aria-label="行内引文"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M9.6 7.5c-2.5 1.1-4.1 3.3-4.1 6.1 0 2 1.3 3.4 3 3.4 1.6 0 2.7-1.1 2.7-2.6 0-1.4-1-2.4-2.3-2.5.3-1.4 1.2-2.6 2.5-3.3L9.6 7.5zm8.2 0c-2.5 1.1-4.1 3.3-4.1 6.1 0 2 1.3 3.4 3 3.4 1.6 0 2.7-1.1 2.7-2.6 0-1.4-1-2.4-2.3-2.5.3-1.4 1.2-2.6 2.5-3.3l-1.8-1.1z" />
+            </svg>
+          </button>
+          <div class="emoji-picker-anchor">
+            <button
+              id="emoji-trigger"
+              type="button"
+              class="fmt-btn fmt-btn-emoji"
+              title="插入表情"
+              aria-label="插入表情"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" />
+                <circle cx="9.2" cy="10.2" r="0.9" fill="currentColor" stroke="none" />
+                <circle cx="14.8" cy="10.2" r="0.9" fill="currentColor" stroke="none" />
+                <path d="M8.8 14.3c.8 1.3 2 2 3.2 2s2.4-.7 3.2-2" />
+              </svg>
+            </button>
+            <div id="emoji-popover" class="emoji-popover hidden" role="dialog" aria-label="常用表情">
+              <div id="emoji-grid" class="emoji-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="publish-group">
+          <span id="compose-stats" class="char-count">0 行 · 0 字</span>
+          <button id="to-tag-btn" class="publish-btn" type="button">去贴标签</button>
+        </div>
+      </footer>
+
+      <!-- Step 2: Per-Line Tagging View -->
+      <main id="tag-view" class="tag-step-main hidden">
+        <div id="tag-reply-banner" class="reply-quote-banner is-compact hidden" aria-label="引用回复原文"></div>
+        <div id="tag-lines-list" class="tag-lines-list"></div>
+        <div id="auto-merge-footer" class="auto-merge-footer">
+          <label class="auto-merge-toggle" title="开启时，单次换行的相邻段落自动归为一组；空一行视为分组">
+            <span class="auto-merge-label">自动合并相邻段落</span>
+            <input id="auto-merge-switch" type="checkbox" checked />
+            <span class="auto-merge-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </main>
+
+      <!-- Step 2 Bottom Toolbar -->
+      <footer id="tag-toolbar" class="write-toolbar write-toolbar--end hidden">
+        <div class="publish-group">
+          <button id="merge-summary" class="pending-tags-btn" type="button" hidden></button>
+          <button id="publish-batch-btn" class="publish-btn" type="button" disabled>发表</button>
+        </div>
+      </footer>
+
+      <!-- Step 3: Published Confirmation View -->
+      <main id="published-view" class="published-main hidden">
+        <div class="published-card">
+          <div class="published-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <h1 id="published-title" class="published-title">已收进「念」</h1>
+          <p id="published-subtitle" class="published-subtitle"></p>
+          <ul id="published-entries" class="published-entries"></ul>
+
+          <div class="published-actions">
+            <a id="published-home-link" class="btn-outline" href="/nian">返回首页</a>
+            <button id="close-batch-btn" class="publish-btn" type="button">关闭</button>
+          </div>
+          <div class="published-secondary-nav">
+            <button id="revise-batch-btn" class="published-home-link" type="button">← 返回修改</button>
+          </div>
+          <p class="published-footnote">点击「关闭」将开启新的一页，离开本页后不可再整批返回修改。</p>
+        </div>
+      </main>
+    </div>
+
+    <!-- Calm Info Popover Modal (Step 1 Compose & Step 2 Tag tips) -->
+    <div id="info-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="info-modal-title">
+      <div class="info-modal-backdrop" data-close-info></div>
+      <div class="info-modal-card">
+        <div class="info-modal-head">
+          <h2 id="info-modal-title" class="info-modal-title">书写说明</h2>
+          <button type="button" class="icon-nav-btn info-modal-close" data-close-info aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <line x1="7" y1="7" x2="17" y2="17" />
+              <line x1="17" y1="7" x2="7" y2="17" />
+            </svg>
+          </button>
+        </div>
+        <ul id="info-modal-list" class="info-modal-list"></ul>
+      </div>
+    </div>
+
+    <!-- First-time Author Onboarding Guide Modal -->
+    <div id="onboarding-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+      <div class="info-modal-backdrop" data-close-onboarding></div>
+      <div class="info-modal-card onboarding-card">
+        <div class="info-modal-head">
+          <h2 id="onboarding-title" class="info-modal-title">欢迎来到「念」</h2>
+        </div>
+        <p class="onboarding-lead">这里是一册随时间自然生长的纯文字思考本，随时打开就能落笔。</p>
+        <ul class="info-modal-list">
+          <li class="info-modal-item"><strong>自由落笔，自动存稿</strong>：像在纸上随手记下念头，输入内容会自动存到本机与云端；空一行可拆条，单独一行输入 <code>---</code> 可强制分条。</li>
+          <li class="info-modal-item"><strong>贴一个标签即成篇</strong>：点右下角「去贴标签」给每条选一个标签，同标签的思考会按时间自然聚合成一篇长文。</li>
+          <li class="info-modal-item"><strong>设置你的专属风格</strong>：随时点击右上角你的名字，可以设置专属密码、更换落款昵称和代表色。</li>
+        </ul>
+        <div class="onboarding-actions">
+          <a id="onboarding-settings-link" class="btn-outline" href="/nian/write/settings/">去设置密码与颜色</a>
+          <button id="onboarding-start-btn" class="publish-btn" type="button">开始书写</button>
+        </div>
+      </div>
+    </div>
+
+    <dialog id="draft-conflict" class="draft-conflict" aria-labelledby="draft-conflict-title">
+      <form method="dialog">
+        <h2 id="draft-conflict-title" class="info-modal-title">选择要继续写的草稿</h2>
+        <h3>本机</h3><pre data-local-preview></pre>
+        <h3>云端</h3><pre data-cloud-preview></pre>
+        <p>选中的草稿将作为本机与云端的存稿。</p>
+        <div class="onboarding-actions">
+          <button value="cancel" class="btn-outline" autofocus>稍后</button>
+          <button value="cloud" class="btn-outline">采用云端</button>
+          <button value="local" class="publish-btn">采用本机</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/nian/assets/garden/write.js"></script>
+  </body>
+</html>
