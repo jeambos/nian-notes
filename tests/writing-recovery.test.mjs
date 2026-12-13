@@ -313,3 +313,17 @@ test('touch paragraph edit reveals a single icon on tap and clears on scroll, se
     else globalThis.document = prevDocument;
   }
 });
+
+test('write page shows editing note badge beside centered sync pen and switches compose CTA to 确认修改', async () => {
+  const html = await readFile(new URL('../write/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../assets/garden/write.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../assets/garden/write.js', import.meta.url), 'utf8');
+
+  assert.match(html, /class="draft-center-anchor"[\s\S]*id="draft-status-btn"[\s\S]*id="draft-note-badge"[\s\S]*id="draft-undo-btn"/);
+  assert.match(css, /\.draft-center-anchor\s*\{[^}]*display:\s*inline-flex;[^}]*gap:\s*4px;/s);
+  assert.match(css, /\.draft-note-badge\s*\{/);
+  assert.match(js, /toTagBtn\.textContent\s*=\s*state\.activeBatchId\s*\?\s*'确认修改'\s*:\s*'去贴标签'/);
+  assert.match(js, /toTagBtn\.textContent\s*=\s*isEditingBatch\s*\?\s*'确认修改'\s*:\s*'去贴标签'/);
+  assert.match(js, /function formatEditingBatchNoteLabel\(\)/);
+  assert.match(js, /if \(ids\.length === 1\) return `#\$\{ids\[0\]\}`;/);
+});

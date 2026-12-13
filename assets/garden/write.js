@@ -35,7 +35,7 @@ import {
 } from './wechat.js';
 
 // Topbar
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '2.12.1';
 const ACCIDENTAL_CLEAR_THRESHOLD = 12; // Non-whitespace chars cleared in one shot
 const UNDO_GRACE_MAX_CHARS = 5; // Keep undo available while typing up to 5 new chars; clear on 6th
 const topbarHomeLink = document.getElementById('topbar-home-link');
@@ -48,6 +48,7 @@ const updateAppBtn = document.getElementById('update-app-btn');
 const updateAppLabel = document.getElementById('update-app-label');
 const batchEditPill = document.getElementById('batch-edit-pill');
 const draftStatusBtn = document.getElementById('draft-status-btn');
+const draftNoteBadge = document.getElementById('draft-note-badge');
 const draftUndoBtn = document.getElementById('draft-undo-btn');
 const composeControls = document.getElementById('compose-controls');
 const typoTrigger = document.getElementById('typo-trigger');
@@ -382,6 +383,57 @@ function restoreFromFrozenClear() {
   saveDraft();
 }
 
+function getEditingBatchNoteIds() {
+  if (!state.activeBatchId) return [];
+  const seen = new Set();
+  const ids = [];
+  const addId = (raw) => {
+    const id = Number(raw);
+    if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) return;
+    seen.add(id);
+    ids.push(id);
+  };
+  for (const entry of state.publishedResult?.entries || []) {
+    addId(entry?.id);
+  }
+  for (const line of state.lines || []) {
+    addId(line?.noteId);
+  }
+  ids.sort((a, b) => a - b);
+  return ids;
+}
+
+function formatEditingBatchNoteLabel() {
+  if (!state.activeBatchId) return '';
+  const ids = getEditingBatchNoteIds();
+  if (ids.length === 1) return `#${ids[0]}`;
+  if (ids.length > 1) {
+    const isContiguous = ids[ids.length - 1] - ids[0] === ids.length - 1;
+    return isContiguous ? `#${ids[0]}–${ids[ids.length - 1]}` : `#${ids[0]} +${ids.length - 1}`;
+  }
+  return '修改';
+}
+
+function updateDraftNoteBadgeUI(visible, hasCloudCandidate) {
+  if (!draftNoteBadge) return;
+  const show = Boolean(visible && !hasCloudCandidate && state.activeBatchId);
+  draftNoteBadge.classList.toggle('hidden', !show);
+  if (!show) {
+    draftNoteBadge.textContent = '';
+    draftNoteBadge.removeAttribute('title');
+    return;
+  }
+  const label = formatEditingBatchNoteLabel();
+  const ids = getEditingBatchNoteIds();
+  const fullList = ids.length ? ids.map((id) => `#${id}`).join('、') : '';
+  const tooltip = fullList
+    ? `正在修改已发布的笔记 ${fullList}`
+    : '正在修改已发布的笔记';
+  draftNoteBadge.textContent = label;
+  draftNoteBadge.title = tooltip;
+  draftNoteBadge.setAttribute('aria-label', tooltip);
+}
+
 function updateDraftStatusUI() {
   if (!draftStatusBtn) return;
   const hasCloudCandidate = Boolean(state.pendingCloudDraft && state.step === 'compose');
@@ -390,6 +442,7 @@ function updateDraftStatusUI() {
     (state.step === 'compose' || state.step === 'tag') &&
     (hasDraftContent() || hasCloudCandidate);
   draftStatusBtn.classList.toggle('hidden', !visible);
+  updateDraftNoteBadgeUI(visible, hasCloudCandidate);
   if (!visible) return;
 
   draftStatusBtn.classList.remove(
@@ -1254,6 +1307,7 @@ function hideAllViews() {
   updateAppBtn?.classList.add('hidden');
   batchEditPill.classList.add('hidden');
   draftStatusBtn.classList.add('hidden');
+  draftNoteBadge?.classList.add('hidden');
   draftUndoBtn?.classList.add('hidden');
 }
 
@@ -1545,6 +1599,7 @@ function updateComposeStats() {
   const lines = splitNonEmptyLines(getEditorText());
   const chars = lines.reduce((sum, s) => sum + s.length, 0);
   composeStatsEl.textContent = `${lines.length} 行 · ${chars} 字`;
+  toTagBtn.textContent = state.activeBatchId ? '确认修改' : '去贴标签';
   toTagBtn.disabled = lines.length === 0;
   updateInfoTriggerVisibility();
 }
@@ -1554,7 +1609,8 @@ function renderCurrentStep() {
   applyAuthorTheme(state.user);
 
   const isEditingBatch = Boolean(state.activeBatchId);
-  batchEditPill.classList.toggle('hidden', !isEditingBatch || state.step === 'published');
+  batchEditPill?.classList.add('hidden');
+  toTagBtn.textContent = isEditingBatch ? '确认修改' : '去贴标签';
 
   if (state.step === 'compose') {
     topbarHomeLink.classList.remove('hidden');

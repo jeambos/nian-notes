@@ -135,12 +135,30 @@ button {
   transition: opacity 0.16s ease;
 }
 
-/* Anchor keeps the fountain-pen icon strictly centered while undo floats to its right */
+/* Anchor keeps the fountain-pen icon (and optional editing note badge) centered as a unit while undo floats to its right */
 .draft-center-anchor {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+}
+
+.draft-note-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.draft-note-badge.hidden {
+  display: none;
 }
 
 @keyframes undo-breathe {
