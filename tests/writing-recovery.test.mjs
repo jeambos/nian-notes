@@ -158,3 +158,158 @@ sqliteTest('a newly split or merged topic inherits privacy and public destinatio
   assert.equal((await move('Part', { action: 'split', targetTag: 'Public', noteIds: [1], confirmPublicize: true })).status, 200);
   assert.equal(lookup(1).name, 'Public');
 });
+
+test('touch paragraph edit reveals a single icon on tap and clears on scroll, selection, or desktop click', async () => {
+  const css = await readFile(new URL('../assets/garden/garden.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /@media\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{\s*\.paragraph-pen\s*\{[^}]*opacity:\s*1/s);
+  assert.doesNotMatch(css, /\.editable-paragraph\s*\{[^}]*padding-inline-end:\s*32px/s);
+  assert.match(css, /\.editable-paragraph\.is-pen-open\s*>\s*\.paragraph-pen/);
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  let selectionText = '';
+  let scrollY = 0;
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...names) => names.forEach((n) => set.add(n)),
+      remove: (...names) => names.forEach((n) => set.delete(n)),
+      contains: (n) => set.has(n),
+    };
+  };
+
+  const makeStyle = () => {
+    const props = new Map();
+    return {
+      setProperty: (k, v) => props.set(k, v),
+      removeProperty: (k) => props.delete(k),
+      getPropertyValue: (k) => props.get(k) || '',
+    };
+  };
+
+  const makeParagraph = ({ top = 0, height = 80, hiddenPen = false } = {}) => {
+    const pen = {
+      hidden: hiddenPen,
+      offsetHeight: 28,
+      closest: (sel) => (sel.includes('.paragraph-pen') || sel.includes('button') ? pen : null),
+    };
+    const para = {
+      classList: makeClassList(['editable-paragraph']),
+      style: makeStyle(),
+      isConnected: true,
+      getBoundingClientRect: () => ({ top, height, bottom: top + height }),
+      querySelector: (sel) => (sel === '.paragraph-pen' ? pen : null),
+      closest: (sel) => (sel === '.editable-paragraph' ? para : null),
+      pen,
+    };
+    return para;
+  };
+
+  const p1 = makeParagraph({ top: 100, height: 70 });
+  const p2 = makeParagraph({ top: 200, height: 240 });
+  const pHidden = makeParagraph({ top: 480, height: 80, hiddenPen: true });
+  const paragraphs = [p1, p2, pHidden];
+  const outside = { closest: () => null };
+  const appEl = {
+    contains: (node) => paragraphs.includes(node),
+    querySelector: () => null,
+    querySelectorAll: (sel) =>
+      sel === '.editable-paragraph.is-pen-open'
+        ? paragraphs.filter((p) => p.classList.contains('is-pen-open'))
+        : [],
+  };
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.window = {
+      get scrollY() { return scrollY; },
+      matchMedia: (q) => ({ matches: q.includes('hover: none') }),
+      getSelection: () => ({ isCollapsed: !selectionText, toString: () => selectionText }),
+      addEventListener: (type, fn) => {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+    };
+    globalThis.document = {
+      getElementById: () => null,
+      addEventListener: (type, fn) => {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+    };
+
+    const { createInlineEditController } = await import('../assets/garden/reading-shared.js');
+    createInlineEditController({
+      appEl,
+      state: { user: { id: 'a', role: 'author' }, notes: [] },
+      showToast: () => {},
+      renderDetail: () => {},
+    });
+
+    const fireClick = (event) => {
+      for (const fn of docListeners.get('click') || []) fn(event);
+    };
+    const fireScroll = () => {
+      for (const fn of winListeners.get('scroll') || []) fn();
+    };
+    const fireSelectionChange = () => {
+      for (const fn of docListeners.get('selectionchange') || []) fn();
+    };
+
+    // Desktop mouse click does not open touch state
+    fireClick({ target: p1, pointerType: 'mouse', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+
+    // Touch tap opens first paragraph
+    fireClick({ target: p1, pointerType: 'touch', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), true);
+    assert.equal(p1.style.getPropertyValue('--pen-top'), '');
+
+    // Touch tap on second tall paragraph closes first and anchors near tap Y
+    fireClick({ target: p2, pointerType: 'touch', clientY: 310 });
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+    assert.equal(p2.classList.contains('is-pen-open'), true);
+    assert.equal(p2.style.getPropertyValue('--pen-top'), '96px');
+
+    // Re-tapping active paragraph toggles it closed
+    fireClick({ target: p2, pointerType: 'touch', clientY: 310 });
+    assert.equal(p2.classList.contains('is-pen-open'), false);
+
+    // Folded/hidden paragraph pen cannot be opened
+    fireClick({ target: pHidden, pointerType: 'touch', clientY: 500 });
+    assert.equal(pHidden.classList.contains('is-pen-open'), false);
+
+    // Active text selection suppresses tap reveal and closes an open pen
+    fireClick({ target: p1, pointerType: 'touch', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), true);
+    selectionText = 'copied phrase';
+    fireSelectionChange();
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+    fireClick({ target: p1, pointerType: 'touch', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+    selectionText = '';
+
+    // Scrolling past threshold closes open pen
+    fireClick({ target: p1, pointerType: 'touch', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), true);
+    scrollY = 20;
+    fireScroll();
+    assert.equal(p1.classList.contains('is-pen-open'), true);
+    scrollY = 60;
+    fireScroll();
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+
+    // Tapping outside closes open pen
+    fireClick({ target: p1, pointerType: 'touch', clientY: 120 });
+    assert.equal(p1.classList.contains('is-pen-open'), true);
+    fireClick({ target: outside, pointerType: 'touch', clientY: 10 });
+    assert.equal(p1.classList.contains('is-pen-open'), false);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});

@@ -1947,6 +1947,13 @@ html[data-theme="dark"] .bookplate-tag {
   overflow: hidden;
 }
 
+@supports (overflow: clip) {
+  .entry-block.is-folded .entry-fold-viewport {
+    overflow-x: visible;
+    overflow-y: clip;
+  }
+}
+
 .entry-fold-fade {
   display: none;
   position: absolute;
@@ -2713,33 +2720,117 @@ html.is-indented .entry-content p {
 
 .editable-paragraph {
   position: relative;
-  padding-inline-end: 32px;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.editable-paragraph.is-pen-open::before {
+  content: "";
+  position: absolute;
+  inset: -3px -8px;
+  border-radius: 7px;
+  background: rgba(42, 40, 37, 0.032);
+  pointer-events: none;
+  z-index: -1;
+}
+
+html[data-theme="dark"] .editable-paragraph.is-pen-open::before {
+  background: rgba(232, 226, 214, 0.05);
 }
 
 .paragraph-pen {
   position: absolute;
   inset-inline-end: 0;
-  top: 0;
-  width: 30px;
-  height: 30px;
+  top: var(--pen-top, 2px);
+  z-index: 2;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   padding: 0;
-  border: 0;
-  border-radius: 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
   color: var(--ink-secondary);
-  background: transparent;
+  background: rgba(250, 249, 245, 0.94);
+  box-shadow: 0 2px 8px rgba(42, 40, 37, 0.08);
   cursor: pointer;
   opacity: 0;
+  transform: scale(0.92);
   pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.paragraph-pen::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+html[data-theme="dark"] .paragraph-pen {
+  background: rgba(34, 32, 29, 0.94);
+  border-color: rgba(232, 226, 214, 0.14);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+}
+
+.paragraph-pen:hover,
+.paragraph-pen:active,
+.paragraph-pen:focus-visible {
+  color: var(--ink-primary);
 }
 
 .paragraph-pen svg { width: 15px; height: 15px; }
 .paragraph-pen[hidden] { display: none; }
-.editable-paragraph:hover > .paragraph-pen,
-.paragraph-pen:focus-visible { opacity: 1; pointer-events: auto; }
+
+.editable-paragraph.is-pen-open > .paragraph-pen,
+.paragraph-pen:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
 @media (hover: none), (pointer: coarse) {
-  .paragraph-pen { opacity: 1; pointer-events: auto; }
+  .editable-paragraph {
+    cursor: pointer;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .editable-paragraph:hover > .paragraph-pen {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+}
+
+@supports (overflow: clip) {
+  @media (min-width: 760px) and (hover: hover) and (pointer: fine) {
+    .paragraph-pen {
+      inset-inline-end: -34px;
+      top: 2px;
+      width: 34px;
+      height: 30px;
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+    }
+
+    html[data-theme="dark"] .paragraph-pen {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .paragraph-pen:hover,
+    .paragraph-pen:focus-visible {
+      background: var(--paper-surface);
+    }
+
+    html[data-theme="dark"] .paragraph-pen:hover,
+    html[data-theme="dark"] .paragraph-pen:focus-visible {
+      background: rgba(232, 226, 214, 0.08);
+    }
+  }
 }
 
 .paragraph-edit-context .inline-editor { margin-bottom: 1.05em; }

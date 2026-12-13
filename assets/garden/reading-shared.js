@@ -1227,7 +1227,36 @@ export function createInlineEditController({
   let discardArmedTimer = null;
   let lastInlineSelection = null;
   let paragraphEdit = null;
+  let activeParagraphEl = null;
+  let activeParagraphScrollY = 0;
   let saving = false;
+
+  function clearActiveParagraph() {
+    if (activeParagraphEl) {
+      activeParagraphEl.classList.remove('is-pen-open');
+      activeParagraphEl.style?.removeProperty('--pen-top');
+      activeParagraphEl = null;
+    }
+    const stale = appEl?.querySelectorAll?.('.editable-paragraph.is-pen-open');
+    if (stale?.length) {
+      for (const el of stale) {
+        el.classList.remove('is-pen-open');
+        el.style?.removeProperty('--pen-top');
+      }
+    }
+  }
+
+  function isTouchParagraphTrigger(e) {
+    if (typeof e?.pointerType === 'string' && e.pointerType) {
+      return e.pointerType !== 'mouse';
+    }
+    return Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches);
+  }
+
+  function hasNonEmptySelection() {
+    const sel = window.getSelection?.();
+    return Boolean(sel && !sel.isCollapsed && String(sel).trim());
+  }
 
   function clearDiscardArm() {
     discardArmedKey = '';
@@ -1235,6 +1264,7 @@ export function createInlineEditController({
   }
 
   function resetEditState() {
+    clearActiveParagraph();
     paragraphEdit = null;
     state.editingNoteId = null;
     state.editDraftContent = '';
@@ -1526,6 +1556,7 @@ export function createInlineEditController({
         const targetNote = (state.notes || []).find((n) => n.id === id);
         if (!targetNote) return;
         if (!canEditNote(targetNote) || btn.hidden) return;
+        clearActiveParagraph();
         paragraphEdit = null;
         if (btn.hasAttribute('data-paragraph')) {
           const parts = normalizeNoteContent(targetNote.content).split('\n\n');
@@ -1830,16 +1861,76 @@ export function createInlineEditController({
 
   document.addEventListener('click', (e) => {
     const pop = appEl?.querySelector?.('[data-edit-emoji-popover]:not(.hidden)');
-    if (!pop) return;
-    const trig = appEl?.querySelector?.('[data-edit-emoji-trigger]');
-    if (!pop.contains(e.target) && (!trig || !trig.contains(e.target))) {
-      pop.classList.add('hidden');
-      trig?.classList.remove('is-active');
-      trig?.setAttribute('aria-expanded', 'false');
+    if (pop) {
+      const trig = appEl?.querySelector?.('[data-edit-emoji-trigger]');
+      if (!pop.contains(e.target) && (!trig || !trig.contains(e.target))) {
+        pop.classList.add('hidden');
+        trig?.classList.remove('is-active');
+        trig?.setAttribute('aria-expanded', 'false');
+      }
     }
+
+    const target = e.target;
+    const el = target && typeof target.closest === 'function' ? target : target?.parentElement;
+    if (!el || typeof el.closest !== 'function') {
+      clearActiveParagraph();
+      return;
+    }
+    if (el.closest('.paragraph-pen')) {
+      clearActiveParagraph();
+      return;
+    }
+    if (el.closest('a, button, input, textarea, [contenteditable]')) {
+      clearActiveParagraph();
+      return;
+    }
+    const para = appEl?.contains?.(el) ? el.closest('.editable-paragraph') : null;
+    if (!para || !isTouchParagraphTrigger(e) || hasNonEmptySelection()) {
+      clearActiveParagraph();
+      return;
+    }
+    const pen = para.querySelector('.paragraph-pen');
+    if (!pen || pen.hidden) {
+      clearActiveParagraph();
+      return;
+    }
+    if (para === activeParagraphEl) {
+      clearActiveParagraph();
+      return;
+    }
+    clearActiveParagraph();
+    const pRect = para.getBoundingClientRect();
+    const penHeight = pen.offsetHeight || 28;
+    if (pRect.height > 120 && typeof e.clientY === 'number') {
+      const rawTop = e.clientY - pRect.top - penHeight / 2;
+      const clampedTop = Math.max(2, Math.min(rawTop, Math.max(2, pRect.height - penHeight - 2)));
+      para.style.setProperty('--pen-top', `${Math.round(clampedTop)}px`);
+    } else {
+      para.style.removeProperty('--pen-top');
+    }
+    para.classList.add('is-pen-open');
+    activeParagraphEl = para;
+    activeParagraphScrollY = window.scrollY || 0;
   });
 
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!activeParagraphEl) return;
+      if (
+        !activeParagraphEl.isConnected ||
+        Math.abs((window.scrollY || 0) - activeParagraphScrollY) > 36
+      ) {
+        clearActiveParagraph();
+      }
+    },
+    { passive: true }
+  );
+
   document.addEventListener('selectionchange', () => {
+    if (activeParagraphEl && hasNonEmptySelection()) {
+      clearActiveParagraph();
+    }
     if (!state.editingNoteId) return;
     const editorEl = document.getElementById(`edit-content-${state.editingNoteId}`);
     if (editorEl && document.activeElement === editorEl) {
@@ -2150,7 +2241,13 @@ export function createLongEntryFoldController({ rootEl, isBlocked } = {}) {
     // Pass 3 (DOM writes): apply fold/expanded states and buttons
     for (const item of measurements) {
       const { article, noteId, slot, footer, collapseBtn, remaining, isLong } = item;
-      for (const { pen, clipped } of item.pens) pen.hidden = clipped;
+      for (const { pen, clipped } of item.pens) {
+        pen.hidden = clipped;
+        if (clipped) {
+          pen.parentElement?.classList.remove('is-pen-open');
+          pen.parentElement?.style?.removeProperty('--pen-top');
+        }
+      }
       if (!isLong) {
         article.classList.remove('is-folded');
         slot.innerHTML = '';
