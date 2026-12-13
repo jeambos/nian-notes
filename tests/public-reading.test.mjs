@@ -202,3 +202,63 @@ test('share URL params, canonical topic links, featured card, and ?note share me
   assert.equal(privateMeta.description, '默认描述');
   assert.equal(privateMeta.url, 'https://example.test/nian/%E7%A7%81%E5%AF%86');
 });
+
+test('mobile horizontal swipe switches adjacent browse tabs and respects boundaries and vertical scroll', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.window = {
+      location: { origin: 'https://example.test', pathname: '/nian', search: '' },
+      addEventListener: () => {},
+    };
+    globalThis.document = { getElementById: () => null };
+    const { resolveSwipeTabTarget } = await import('../assets/garden/reading-shared.js');
+
+    const tabs = [
+      { href: '/nian', label: '主题' },
+      { href: '/nian/dates', label: '日期' },
+      { href: '/nian/authors', label: '作者' },
+      { href: '/nian/stars', label: '星标' },
+      { href: '/nian/bookmarks', label: '私藏' },
+    ];
+
+    // Swipe left on 主题 (index 0) -> 日期 (index 1)
+    const next = resolveSwipeTabTarget({ tabs, activeIndex: 0, dx: -90, dy: 12, durationMs: 260, viewportWidth: 390 });
+    assert.equal(next?.target?.href, '/nian/dates');
+    assert.equal(next?.enterDir, 'from-right');
+
+    // Swipe right on 主题 (index 0) -> boundary, no navigation
+    assert.equal(
+      resolveSwipeTabTarget({ tabs, activeIndex: 0, dx: 95, dy: 8, durationMs: 240, viewportWidth: 390 }),
+      null
+    );
+
+    // Swipe left on 私藏 (last index 4) -> boundary, no navigation
+    assert.equal(
+      resolveSwipeTabTarget({ tabs, activeIndex: 4, dx: -95, dy: 6, durationMs: 240, viewportWidth: 390 }),
+      null
+    );
+
+    // Quick flick right on 星标 (index 3) -> 作者 (index 2)
+    const prev = resolveSwipeTabTarget({ tabs, activeIndex: 3, dx: 52, dy: 10, durationMs: 120, viewportWidth: 390 });
+    assert.equal(prev?.target?.href, '/nian/authors');
+    assert.equal(prev?.enterDir, 'from-left');
+
+    // Mostly vertical scroll -> ignored
+    assert.equal(
+      resolveSwipeTabTarget({ tabs, activeIndex: 1, dx: -80, dy: 90, durationMs: 200, viewportWidth: 390 }),
+      null
+    );
+
+    // Short slow drag below threshold -> ignored
+    assert.equal(
+      resolveSwipeTabTarget({ tabs, activeIndex: 1, dx: -48, dy: 4, durationMs: 420, viewportWidth: 390 }),
+      null
+    );
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});

@@ -5571,3 +5571,89 @@ html[data-theme="dark"] .share-seg-btn.is-active {
     padding: 18px 18px calc(20px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Mobile horizontal swipe browse-tab feedback & subtle entry motion */
+.tab-swipe-pill {
+  position: fixed;
+  top: 44%;
+  z-index: 65;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: rgba(253, 252, 249, 0.94);
+  box-shadow: 0 6px 18px rgba(42, 40, 37, 0.1);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: calc(0.28 + var(--swipe-progress, 0) * 0.72);
+  transform: translateY(-50%) scale(calc(0.94 + var(--swipe-progress, 0) * 0.06));
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.tab-swipe-pill.hidden {
+  display: none;
+}
+
+.tab-swipe-pill.is-left {
+  left: 12px;
+}
+
+.tab-swipe-pill.is-right {
+  right: 12px;
+}
+
+.tab-swipe-pill.is-armed {
+  color: var(--ink-primary);
+  border-color: rgba(42, 40, 37, 0.24);
+  transform: translateY(-50%) scale(1.03);
+}
+
+html[data-theme="dark"] .tab-swipe-pill {
+  background: rgba(34, 32, 29, 0.94);
+  border-color: rgba(232, 226, 214, 0.14);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+html[data-theme="dark"] .tab-swipe-pill.is-armed {
+  color: var(--ink-primary);
+  border-color: rgba(232, 226, 214, 0.32);
+}
+
+@keyframes swipe-enter-from-right {
+  from {
+    opacity: 0.55;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes swipe-enter-from-left {
+  from {
+    opacity: 0.55;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.is-swipe-enter-from-right {
+  animation: swipe-enter-from-right 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-swipe-enter-from-left {
+  animation: swipe-enter-from-left 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-swipe-enter-from-right,
+  .is-swipe-enter-from-left {
+    animation: none;
+  }
+}
