@@ -1266,6 +1266,38 @@ export function resolveSwipeTabTarget({
   };
 }
 
+export function computeSwipeIndicatorGeometry({ from, to, progress = 0 } = {}) {
+  if (!from || !to) return null;
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const leadP = 1 - (1 - p) * (1 - p);
+  const trailP = p * p;
+  const fromLeft = Number(from.left) || 0;
+  const fromRight = fromLeft + (Number(from.width) || 0);
+  const toLeft = Number(to.left) || 0;
+  const toRight = toLeft + (Number(to.width) || 0);
+
+  let left;
+  let right;
+  if (toLeft >= fromLeft) {
+    left = fromLeft + (toLeft - fromLeft) * trailP;
+    right = fromRight + (toRight - fromRight) * leadP;
+  } else {
+    left = fromLeft + (toLeft - fromLeft) * leadP;
+    right = fromRight + (toRight - fromRight) * trailP;
+  }
+  return {
+    left: Math.round(left * 10) / 10,
+    width: Math.max(12, Math.round((right - left) * 10) / 10),
+  };
+}
+
+function getBrowseTabIndicatorColor(anchorEl) {
+  if (!anchorEl?.classList) return 'var(--accent)';
+  if (anchorEl.classList.contains('browse-tab--star')) return 'var(--star-color)';
+  if (anchorEl.classList.contains('browse-tab--fav')) return 'var(--fav-color)';
+  return 'var(--accent)';
+}
+
 function getBrowseTabLabel(anchorEl) {
   if (!anchorEl) return '';
   const href = anchorEl.getAttribute?.('href') || '';
@@ -1362,34 +1394,145 @@ export function initBrowseTabSwipe({
     pillEl.style.removeProperty('--swipe-progress');
   }
 
-  function clearAppTransform(animate = false) {
-    if (!animate || prefersReducedMotion()) {
-      appEl.style.removeProperty('transition');
-      appEl.style.removeProperty('transform');
-      appEl.style.removeProperty('opacity');
+  let indicatorTimer = null;
+  let activeNavEl = null;
+  let activeContentNodes = [];
+
+  function ensureTabIndicator(nav) {
+    if (!nav) return null;
+    let ind = nav.querySelector(':scope > .browse-tabs-indicator');
+    if (!ind) {
+      ind = document.createElement('span');
+      ind.className = 'browse-tabs-indicator hidden';
+      ind.setAttribute('aria-hidden', 'true');
+      nav.appendChild(ind);
+    }
+    return ind;
+  }
+
+  function clearSwipeTargetHighlight(nav) {
+    if (!nav) return;
+    for (const el of nav.querySelectorAll('.browse-tab.is-swipe-target')) {
+      el.classList.remove('is-swipe-target');
+    }
+  }
+
+  function updateTabIndicator(g, targetIdx, progress, { snap = false } = {}) {
+    if (!g?.nav || !g.tabs?.length) return;
+    const fromTab = g.tabs[g.activeIndex];
+    const toTab = g.tabs[targetIdx];
+    if (!fromTab || !toTab) return;
+    const geom = computeSwipeIndicatorGeometry({ from: fromTab, to: toTab, progress });
+    if (!geom) return;
+    clearTimeout(indicatorTimer);
+    activeNavEl = g.nav;
+    const ind = ensureTabIndicator(g.nav);
+    if (!ind) return;
+    g.nav.classList.add('is-swiping');
+    ind.classList.remove('hidden');
+    ind.classList.toggle('is-snapping', Boolean(snap && !prefersReducedMotion()));
+    ind.style.transform = `translateX(${geom.left}px)`;
+    ind.style.width = `${geom.width}px`;
+    ind.style.backgroundColor = progress >= 0.55 ? toTab.color : fromTab.color;
+
+    clearSwipeTargetHighlight(g.nav);
+    if (progress >= 0.65 && toTab.el) {
+      toTab.el.classList.add('is-swipe-target');
+    }
+  }
+
+  function resetTabIndicator(g, { animate = false } = {}) {
+    const nav = g?.nav || activeNavEl;
+    if (!nav) return;
+    clearTimeout(indicatorTimer);
+    clearSwipeTargetHighlight(nav);
+    const ind = nav.querySelector(':scope > .browse-tabs-indicator');
+    const fromTab = g?.tabs?.[g.activeIndex];
+
+    const finalize = () => {
+      nav.classList.remove('is-swiping');
+      if (ind) {
+        ind.classList.add('hidden');
+        ind.classList.remove('is-snapping');
+        ind.style.removeProperty('transform');
+        ind.style.removeProperty('width');
+        ind.style.removeProperty('background-color');
+      }
+      if (activeNavEl === nav) activeNavEl = null;
+    };
+
+    if (!animate || !ind || !fromTab || prefersReducedMotion()) {
+      finalize();
       return;
     }
-    appEl.style.transition = 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease';
-    appEl.style.transform = 'translateX(0)';
-    appEl.style.opacity = '1';
+
+    ind.classList.add('is-snapping');
+    ind.style.transform = `translateX(${fromTab.left}px)`;
+    ind.style.width = `${fromTab.width}px`;
+    ind.style.backgroundColor = fromTab.color;
+    indicatorTimer = setTimeout(finalize, 200);
+  }
+
+  function setContentTransform(nodes, shiftX, { transition = 'none', opacity = '' } = {}) {
+    const targets = nodes?.length ? nodes : [appEl];
+    for (const el of targets) {
+      el.style.transition = transition;
+      el.style.transform = `translateX(${shiftX}px)`;
+      if (opacity !== '') el.style.opacity = opacity;
+    }
+  }
+
+  function clearContentTransform(nodes = activeContentNodes, animate = false) {
+    const targets = nodes?.length ? nodes : [appEl];
+    if (!animate || prefersReducedMotion()) {
+      for (const el of targets) {
+        el.style.removeProperty('transition');
+        el.style.removeProperty('transform');
+        el.style.removeProperty('opacity');
+      }
+      if (nodes === activeContentNodes) activeContentNodes = [];
+      return;
+    }
+    for (const el of targets) {
+      el.style.transition = 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease';
+      el.style.transform = 'translateX(0)';
+      el.style.opacity = '1';
+    }
     setTimeout(() => {
-      appEl.style.removeProperty('transition');
-      appEl.style.removeProperty('transform');
-      appEl.style.removeProperty('opacity');
+      for (const el of targets) {
+        el.style.removeProperty('transition');
+        el.style.removeProperty('transform');
+        el.style.removeProperty('opacity');
+      }
     }, 200);
+    if (nodes === activeContentNodes) activeContentNodes = [];
   }
 
   function readBrowseTabs() {
     const nav = appEl.querySelector('nav.browse-tabs');
-    if (!nav) return { tabs: [], activeIndex: -1 };
+    if (!nav) return { nav: null, tabs: [], activeIndex: -1, contentNodes: [] };
+    const navRect = nav.getBoundingClientRect();
     const anchors = Array.from(nav.querySelectorAll('a.browse-tab[href]'));
-    const tabs = anchors.map((a) => ({
-      href: a.getAttribute('href') || '',
-      label: getBrowseTabLabel(a),
-      active: a.classList.contains('is-active'),
-    }));
+    const tabs = anchors.map((a) => {
+      const r = a.getBoundingClientRect();
+      return {
+        el: a,
+        href: a.getAttribute('href') || '',
+        label: getBrowseTabLabel(a),
+        active: a.classList.contains('is-active'),
+        left: Math.round((r.left - navRect.left) * 10) / 10,
+        width: Math.round(r.width * 10) / 10,
+        color: getBrowseTabIndicatorColor(a),
+      };
+    });
     const activeIndex = tabs.findIndex((t) => t.active);
-    return { tabs, activeIndex };
+    const contentNodes = [];
+    let sib = nav.nextElementSibling;
+    while (sib) {
+      contentNodes.push(sib);
+      sib = sib.nextElementSibling;
+    }
+    return { nav, tabs, activeIndex, contentNodes };
   }
 
   function isInteractionBlocked(target) {
@@ -1428,11 +1571,12 @@ export function initBrowseTabSwipe({
       gesture = null;
       return;
     }
-    const { tabs, activeIndex } = readBrowseTabs();
-    if (tabs.length < 2 || activeIndex < 0) {
+    const { nav, tabs, activeIndex, contentNodes } = readBrowseTabs();
+    if (!nav || tabs.length < 2 || activeIndex < 0) {
       gesture = null;
       return;
     }
+    activeContentNodes = contentNodes;
     gesture = {
       startX: touch.clientX,
       startY: touch.clientY,
@@ -1440,8 +1584,10 @@ export function initBrowseTabSwipe({
       lastY: touch.clientY,
       startTime: Date.now(),
       axis: null, // 'x' | 'y'
+      nav,
       tabs,
       activeIndex,
+      contentNodes,
       vw,
     };
   }
@@ -1450,7 +1596,8 @@ export function initBrowseTabSwipe({
     if (!gesture || !e.touches || e.touches.length !== 1) {
       if (gesture?.axis === 'x') {
         hidePill();
-        clearAppTransform(true);
+        resetTabIndicator(gesture, { animate: true });
+        clearContentTransform(gesture.contentNodes, true);
       }
       gesture = null;
       return;
@@ -1478,7 +1625,8 @@ export function initBrowseTabSwipe({
     const targetIdx = gesture.activeIndex + step;
     if (targetIdx < 0 || targetIdx >= gesture.tabs.length) {
       hidePill();
-      clearAppTransform(false);
+      resetTabIndicator(gesture, { animate: false });
+      clearContentTransform(gesture.contentNodes, false);
       return;
     }
 
@@ -1489,6 +1637,8 @@ export function initBrowseTabSwipe({
     const progress = Math.min(1, absX / distThreshold);
     const armed = absX >= distThreshold;
 
+    updateTabIndicator(gesture, targetIdx, progress, { snap: false });
+
     const pill = ensurePill();
     pill.textContent = step > 0 ? `${targetTab.label} →` : `← ${targetTab.label}`;
     pill.classList.remove('hidden', 'is-left', 'is-right');
@@ -1498,8 +1648,7 @@ export function initBrowseTabSwipe({
 
     if (!prefersReducedMotion()) {
       const clampedShift = Math.max(-34, Math.min(34, dx * 0.22));
-      appEl.style.transition = 'none';
-      appEl.style.transform = `translateX(${clampedShift.toFixed(1)}px)`;
+      setContentTransform(gesture.contentNodes, clampedShift.toFixed(1));
     }
   }
 
@@ -1523,7 +1672,8 @@ export function initBrowseTabSwipe({
 
     if (!match || !match.target?.href) {
       hidePill();
-      clearAppTransform(true);
+      resetTabIndicator(g, { animate: true });
+      clearContentTransform(g.contentNodes, true);
       return;
     }
 
@@ -1536,12 +1686,15 @@ export function initBrowseTabSwipe({
       // ignore
     }
 
+    // Snap underline indicator cleanly onto the destination tab before navigating
+    updateTabIndicator(g, match.targetIndex, 1, { snap: true });
     hidePill();
     if (!prefersReducedMotion()) {
-      appEl.style.transition = 'transform 0.12s ease-out, opacity 0.12s ease-out';
-      appEl.style.transform = `translateX(${match.step > 0 ? -24 : 24}px)`;
-      appEl.style.opacity = '0.45';
-      setTimeout(() => navigate(match.target.href), 90);
+      setContentTransform(g.contentNodes, match.step > 0 ? -24 : 24, {
+        transition: 'transform 0.13s ease-out, opacity 0.13s ease-out',
+        opacity: '0.45',
+      });
+      setTimeout(() => navigate(match.target.href), 110);
     } else {
       navigate(match.target.href);
     }
@@ -1550,7 +1703,8 @@ export function initBrowseTabSwipe({
   function onTouchCancel() {
     if (gesture?.axis === 'x') {
       hidePill();
-      clearAppTransform(true);
+      resetTabIndicator(gesture, { animate: true });
+      clearContentTransform(gesture.contentNodes, true);
     }
     gesture = null;
   }
@@ -1558,7 +1712,8 @@ export function initBrowseTabSwipe({
   function onPageShow() {
     gesture = null;
     hidePill();
-    clearAppTransform(false);
+    resetTabIndicator(null, { animate: false });
+    clearContentTransform(activeContentNodes, false);
   }
 
   applySwipeEnterMotion();
@@ -1576,7 +1731,8 @@ export function initBrowseTabSwipe({
       document.removeEventListener('touchcancel', onTouchCancel);
       window.removeEventListener('pageshow', onPageShow);
       hidePill();
-      clearAppTransform(false);
+      resetTabIndicator(null, { animate: false });
+      clearContentTransform(activeContentNodes, false);
     },
   };
 }

@@ -35,7 +35,7 @@ import {
 } from './wechat.js';
 
 // Topbar
-const APP_VERSION = '2.13.0';
+const APP_VERSION = '2.13.1';
 const ACCIDENTAL_CLEAR_THRESHOLD = 12; // Non-whitespace chars cleared in one shot
 const UNDO_GRACE_MAX_CHARS = 5; // Keep undo available while typing up to 5 new chars; clear on 6th
 const topbarHomeLink = document.getElementById('topbar-home-link');

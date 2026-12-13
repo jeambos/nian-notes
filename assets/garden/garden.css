@@ -517,6 +517,7 @@ html[data-theme="dark"] .icon-nav-btn.icon-write-nav:hover {
 
 /* Restrained cross-dimension browse tabs (主题 · 日期 · 作者) */
 .browse-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -5573,6 +5574,50 @@ html[data-theme="dark"] .share-seg-btn.is-active {
 }
 
 /* Mobile horizontal swipe browse-tab feedback & subtle entry motion */
+.browse-tabs.is-swiping .browse-tab.is-active::after {
+  opacity: 0;
+}
+
+.browse-tabs.is-swiping .browse-tab.is-swipe-target {
+  color: var(--ink-primary);
+}
+
+.browse-tabs.is-swiping .browse-tab--star.is-swipe-target .browse-tab-icon {
+  color: var(--star-color);
+  opacity: 1;
+}
+
+.browse-tabs.is-swiping .browse-tab--fav.is-swipe-target {
+  color: var(--fav-color);
+}
+
+.browse-tabs.is-swiping .browse-tab--fav.is-swipe-target .browse-tab-icon {
+  opacity: 1;
+}
+
+.browse-tabs-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  will-change: transform, width;
+  transition: background-color 0.14s ease;
+}
+
+.browse-tabs-indicator.hidden {
+  display: none;
+}
+
+.browse-tabs-indicator.is-snapping {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.14s ease;
+}
+
 .tab-swipe-pill {
   position: fixed;
   top: 44%;

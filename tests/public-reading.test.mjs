@@ -212,7 +212,25 @@ test('mobile horizontal swipe switches adjacent browse tabs and respects boundar
       addEventListener: () => {},
     };
     globalThis.document = { getElementById: () => null };
-    const { resolveSwipeTabTarget } = await import('../assets/garden/reading-shared.js');
+    const { resolveSwipeTabTarget, computeSwipeIndicatorGeometry } = await import('../assets/garden/reading-shared.js');
+
+    // Sliding underline indicator geometry: stretches toward target and lands cleanly at progress = 1
+    const fromTab = { left: 0, width: 28 };
+    const toTab = { left: 48, width: 32 };
+    assert.deepEqual(computeSwipeIndicatorGeometry({ from: fromTab, to: toTab, progress: 0 }), { left: 0, width: 28 });
+    const midRight = computeSwipeIndicatorGeometry({ from: fromTab, to: toTab, progress: 0.5 });
+    assert.ok(midRight.left > 0 && midRight.left < 48);
+    assert.ok(midRight.width > 32); // elastic stretch bridging toward destination tab
+    assert.deepEqual(computeSwipeIndicatorGeometry({ from: fromTab, to: toTab, progress: 1 }), { left: 48, width: 32 });
+
+    // Reverse direction (e.g. 私藏 on far right sliding back to 星标)
+    const favTab = { left: 260, width: 46 };
+    const starTab = { left: 150, width: 48 };
+    assert.deepEqual(computeSwipeIndicatorGeometry({ from: favTab, to: starTab, progress: 0 }), { left: 260, width: 46 });
+    const midLeft = computeSwipeIndicatorGeometry({ from: favTab, to: starTab, progress: 0.5 });
+    assert.ok(midLeft.left > 150 && midLeft.left < 260);
+    assert.ok(midLeft.width > 48);
+    assert.deepEqual(computeSwipeIndicatorGeometry({ from: favTab, to: starTab, progress: 1 }), { left: 150, width: 48 });
 
     const tabs = [
       { href: '/nian', label: '主题' },
