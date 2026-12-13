@@ -1,6 +1,7 @@
 import { buildBootstrapViewer, resolveViewerScope } from '../_lib/auth.js';
 import { queryAllTags, queryTagDetail } from '../_lib/queries.js';
 import {
+  applyFeaturedNoteMeta,
   getRequestedFormat,
   stripMarkdownToPlain,
   transformHtmlWithShareMeta,
@@ -205,16 +206,26 @@ export async function onRequestGet(context) {
     }
   }
 
+  const baseUrl = origin
+    ? `${origin}/nian/${encodeURIComponent(canonicalName)}`
+    : `/nian/${encodeURIComponent(canonicalName)}`;
+  const shareMeta = applyFeaturedNoteMeta({
+    request,
+    notes: detail?.tag?.isPublic === false ? [] : detail?.notes,
+    baseTitle: `${canonicalName} · ${siteName}`,
+    baseDescription: description,
+    baseUrl,
+  });
+
   return transformHtmlWithShareMeta(assetResponse, {
     format: getRequestedFormat(request),
     siteName,
     siteConfig,
-    title: `${canonicalName} · ${siteName}`,
-    description,
+    title: shareMeta.title,
+    description: shareMeta.description,
     image: shareImage,
-    url: origin
-      ? `${origin}/nian/${encodeURIComponent(canonicalName)}`
-      : `/nian/${encodeURIComponent(canonicalName)}`,
+    url: shareMeta.url,
+    canonicalUrl: shareMeta.canonicalUrl,
     type: 'article',
     status: notFound ? 404 : undefined,
     isPrivate: Boolean(scope.authenticated),

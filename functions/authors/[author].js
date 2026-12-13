@@ -1,6 +1,7 @@
 import { buildBootstrapViewer, resolveViewerScope } from '../_lib/auth.js';
 import { queryAllAuthors, queryAuthorDetail } from '../_lib/queries.js';
 import {
+  applyFeaturedNoteMeta,
   getRequestedFormat,
   stripMarkdownToPlain,
   transformHtmlWithShareMeta,
@@ -191,16 +192,26 @@ export async function onRequestGet(context) {
     }
   }
 
+  const baseUrl = origin
+    ? `${origin}/nian/authors/${encodeURIComponent(authorKey)}`
+    : `/nian/authors/${encodeURIComponent(authorKey)}`;
+  const shareMeta = applyFeaturedNoteMeta({
+    request,
+    notes: detail?.notes,
+    baseTitle: `${displayName} · 作者 · ${siteName}`,
+    baseDescription: description,
+    baseUrl,
+  });
+
   return transformHtmlWithShareMeta(assetResponse, {
     format: getRequestedFormat(request),
     siteName,
     siteConfig,
-    title: `${displayName} · 作者 · ${siteName}`,
-    description,
+    title: shareMeta.title,
+    description: shareMeta.description,
     image: shareImage,
-    url: origin
-      ? `${origin}/nian/authors/${encodeURIComponent(authorKey)}`
-      : `/nian/authors/${encodeURIComponent(authorKey)}`,
+    url: shareMeta.url,
+    canonicalUrl: shareMeta.canonicalUrl,
     type: 'article',
     status: notFound ? 404 : undefined,
     isPrivate: Boolean(scope.authenticated),

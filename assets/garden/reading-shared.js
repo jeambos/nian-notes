@@ -127,6 +127,14 @@ export const ICON_REPLY = `
   </svg>
 `;
 
+export const ICON_SHARE = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 3.5v11" />
+    <polyline points="7.8 7.6 12 3.5 16.2 7.6" />
+    <path d="M5 13.5v4.8a1.7 1.7 0 0 0 1.7 1.7h10.6a1.7 1.7 0 0 0 1.7-1.7v-4.8" />
+  </svg>
+`;
+
 export const ICON_LOCK_SMALL = `
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <rect x="5" y="11" width="14" height="9" rx="2" />
@@ -370,6 +378,9 @@ export function renderEntryFooterHtml({
   note,
   user = null,
   canEdit = false,
+  canStar = canEdit,
+  showEdit = canEdit,
+  canShare = false,
   replyHref = '',
   tagPillHtml = '',
   authorColor,
@@ -398,12 +409,22 @@ export function renderEntryFooterHtml({
       ? `<a class="entry-edit-btn entry-reply-btn" href="${replyHref}" title="引用并回复" aria-label="引用并回复">${ICON_REPLY}</a>`
       : '';
 
+  const shareBtnHtml = canShare
+    ? `<button
+         type="button"
+         class="entry-edit-btn entry-share-btn"
+         data-share-note="${note.id}"
+         title="分享这条思考"
+         aria-label="分享这条思考"
+       >${ICON_SHARE}</button>`
+    : '';
+
   const interactGroupHtml =
-    favBtnHtml || replyBtnHtml
-      ? `<span class="entry-actions entry-actions--interact">${favBtnHtml}${replyBtnHtml}</span>`
+    favBtnHtml || replyBtnHtml || shareBtnHtml
+      ? `<span class="entry-actions entry-actions--interact">${favBtnHtml}${replyBtnHtml}${shareBtnHtml}</span>`
       : '';
 
-  const starControlHtml = canEdit
+  const starControlHtml = canStar
     ? `<button
          type="button"
          class="entry-edit-btn entry-star-btn ${isStarred ? 'is-active' : ''}"
@@ -416,7 +437,7 @@ export function renderEntryFooterHtml({
       ? `<span class="entry-star-readonly" title="作者已点亮作者公开星标" aria-label="作者已点亮作者公开星标">${ICON_STAR_FILLED}</span>`
       : '';
 
-  const editBtnHtml = canEdit
+  const editBtnHtml = showEdit
     ? `<button type="button" class="entry-edit-btn" data-edit-note="${note.id}" title="编辑整条笔记" aria-label="编辑整条笔记">${ICON_PENCIL}</button>`
     : '';
 
@@ -1956,9 +1977,591 @@ export function createInlineEditController({
   };
 }
 
-export function fullTextQuery(search = window.location.search) {
-  const value = new URLSearchParams(search).get('fulltext');
-  return value === '' || value === '1' ? '?fulltext' : '';
+const SHARE_TOPIC_HINT_KEY = 'nian_share_note_topic_hint_v1';
+
+async function safeCopyText(text) {
+  try {
+    await copyTextSilently(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSitePrivate() {
+  return SITE_CONFIG?.privacy?.siteVisibility === 'private_site';
+}
+
+export function canShareNote(note, { tagIsPublic = null } = {}) {
+  if (!note || isSitePrivate()) return false;
+  if (tagIsPublic === false) return false;
+  if (note.isPublic === false) return false;
+  return true;
+}
+
+function isTruthyQueryFlag(params, key) {
+  if (!params.has(key)) return false;
+  const val = String(params.get(key) ?? '').trim().toLowerCase();
+  return val !== '0' && val !== 'false';
+}
+
+export function fullTextQuery(search = typeof window !== 'undefined' ? window.location.search : '') {
+  const params = new URLSearchParams(search || '');
+  return isTruthyQueryFlag(params, 'fulltext') ? '?fulltext' : '';
+}
+
+export function readPageQueryParams(
+  { defaultOrder = 'asc', defaultView = '' } = {},
+  search = typeof window !== 'undefined' ? window.location.search : ''
+) {
+  const params = new URLSearchParams(search || '');
+  const fulltext = isTruthyQueryFlag(params, 'fulltext');
+  const starred = isTruthyQueryFlag(params, 'starred');
+
+  let order = defaultOrder === 'desc' ? 'desc' : 'asc';
+  if (isTruthyQueryFlag(params, 'desc') && !isTruthyQueryFlag(params, 'asc')) {
+    order = 'desc';
+  } else if (isTruthyQueryFlag(params, 'asc') && !isTruthyQueryFlag(params, 'desc')) {
+    order = 'asc';
+  } else {
+    const legacyOrder = String(params.get('order') || '').trim().toLowerCase();
+    if (legacyOrder === 'asc' || legacyOrder === 'desc') order = legacyOrder;
+  }
+
+  const rawTag = String(params.get('tag') || '').trim();
+  const rawView = String(params.get('view') || '').trim().toLowerCase();
+  const view = rawView === 'grid' || rawView === 'list' ? rawView : defaultView;
+
+  const rawNote = String(params.get('note') || '').trim();
+  const parsedNote = /^\d+$/.test(rawNote) ? Number.parseInt(rawNote, 10) : NaN;
+  const noteId = Number.isSafeInteger(parsedNote) && parsedNote > 0 ? parsedNote : null;
+
+  return { fulltext, order, starred, tag: rawTag, view, noteId };
+}
+
+export function buildPageQueryString({
+  defaultOrder = 'asc',
+  order = defaultOrder,
+  fulltext = false,
+  starred = false,
+  tag = '',
+  view = '',
+  defaultView = '',
+  noteId = null,
+} = {}) {
+  const parts = [];
+  const safeNoteId = Number(noteId);
+  if (Number.isSafeInteger(safeNoteId) && safeNoteId > 0) {
+    parts.push(`note=${safeNoteId}`);
+  }
+  const normDefaultOrder = defaultOrder === 'desc' ? 'desc' : 'asc';
+  const normOrder = order === 'desc' ? 'desc' : 'asc';
+  if (normDefaultOrder === 'asc' && normOrder === 'desc') {
+    parts.push('desc=1');
+  } else if (normDefaultOrder === 'desc' && normOrder === 'asc') {
+    parts.push('asc=1');
+  }
+  if (fulltext) {
+    parts.push('fulltext');
+  }
+  if (starred) {
+    parts.push('starred=1');
+  }
+  const cleanTag = String(tag || '').trim();
+  if (cleanTag) {
+    parts.push(`tag=${encodeURIComponent(cleanTag)}`);
+  }
+  const cleanView = view === 'grid' || view === 'list' ? view : '';
+  if (cleanView && cleanView !== defaultView) {
+    parts.push(`view=${cleanView}`);
+  }
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export function syncPageUrlQuery(opts = {}) {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  const nextSearch = buildPageQueryString(opts);
+  const currentPath = window.location.pathname;
+  const currentHash = window.location.hash || '';
+  if (window.location.search === nextSearch) return;
+  window.history.replaceState(window.history.state, '', `${currentPath}${nextSearch}${currentHash}`);
+}
+
+function getCurrentTopicNameFromPath(pathname = typeof window !== 'undefined' ? window.location.pathname : '') {
+  const m = String(pathname || '').match(/^\/nian\/([^/]+)\/?$/);
+  if (!m) return '';
+  const reserved = new Set(['dates', 'authors', 'stars', 'bookmarks', 'write', 'api', 'assets', 'site-assets']);
+  let decoded = m[1];
+  try {
+    decoded = decodeURIComponent(m[1]);
+  } catch {
+    // ignore
+  }
+  return reserved.has(decoded.toLowerCase()) ? '' : decoded;
+}
+
+export function buildCanonicalNoteShareUrl(
+  note,
+  {
+    fallbackPath = typeof window !== 'undefined' ? window.location.pathname : '/nian/',
+    origin = typeof window !== 'undefined' ? window.location.origin : '',
+  } = {}
+) {
+  const id = Number(note?.id || 0);
+  const primaryTag = Array.isArray(note?.tags) && note.tags[0] ? String(note.tags[0]).trim() : '';
+  const path = primaryTag ? `/nian/${encodeURIComponent(primaryTag)}` : fallbackPath;
+  const url = `${origin}${path}?note=${id}`;
+  const currentTopic = getCurrentTopicNameFromPath(fallbackPath);
+  const isRedirectedToTopic = Boolean(
+    primaryTag && (!currentTopic || currentTopic.toLowerCase() !== primaryTag.toLowerCase())
+  );
+  return { url, tagName: primaryTag, isRedirectedToTopic };
+}
+
+function hasSeenTopicRedirectHint() {
+  try {
+    return window.localStorage?.getItem(SHARE_TOPIC_HINT_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
+function markTopicRedirectHintSeen() {
+  try {
+    window.localStorage?.setItem(SHARE_TOPIC_HINT_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export async function copyCanonicalNoteLink(
+  note,
+  { fallbackPath = window.location.pathname, showToast } = {}
+) {
+  const { url, tagName, isRedirectedToTopic } = buildCanonicalNoteShareUrl(note, { fallbackPath });
+  const copied = await safeCopyText(url);
+  if (!copied) {
+    showToast?.('复制失败，请手动复制地址栏链接');
+    return false;
+  }
+  if (isRedirectedToTopic && !hasSeenTopicRedirectHint()) {
+    markTopicRedirectHintSeen();
+    showToast?.(`已复制所属主题「${tagName}」的直达链接（单条链接统一指向主题页）`, 3600);
+  } else {
+    showToast?.('已复制该条笔记链接');
+  }
+  return true;
+}
+
+export function stripMarkdownToPlainText(rawText) {
+  return String(rawText || '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n+/)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/`([^`\n]+?)`/g, '$1')
+        .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
+        .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+        .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function truncatePlainText(text, maxLen = 72) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const chars = Array.from(clean);
+  return chars.length > maxLen ? `${chars.slice(0, maxLen).join('')}…` : clean;
+}
+
+export function renderFeaturedNoteCardHtml({
+  note,
+  footerHtml = '',
+  quoteLinksHtml = '',
+  hasInList = true,
+} = {}) {
+  if (!note) return '';
+  const locateBtnHtml = hasInList
+    ? `<button type="button" class="featured-note-action" data-featured-locate="${note.id}" title="滚动到下方原文位置">定位到原文 ↓</button>`
+    : '';
+  return `
+    <section class="featured-note-card" data-featured-note-card="${note.id}" aria-label="当前查看的笔记">
+      <div class="featured-note-head">
+        <span class="featured-note-badge">
+          <span class="featured-note-dot" aria-hidden="true"></span>
+          <span>当前查看</span>
+        </span>
+        <div class="featured-note-actions">
+          ${locateBtnHtml}
+          <button type="button" class="featured-note-action featured-note-close" data-featured-dismiss aria-label="关闭当前查看" title="关闭">关闭</button>
+        </div>
+      </div>
+      <article class="entry-block featured-note-entry" data-featured-note-id="${note.id}">
+        <div class="entry-content">${renderNoteMarkdown(note.content)}</div>
+        ${footerHtml}
+        ${quoteLinksHtml}
+      </article>
+    </section>
+  `;
+}
+
+export function bindFeaturedNoteCard(appEl, { onDismiss, onLocate } = {}) {
+  const card = appEl?.querySelector?.('[data-featured-note-card]');
+  if (!card) return;
+  card.querySelector('[data-featured-dismiss]')?.addEventListener('click', () => {
+    onDismiss?.();
+  });
+  card.querySelector('[data-featured-locate]')?.addEventListener('click', (e) => {
+    const id = Number(e.currentTarget.dataset.featuredLocate || 0);
+    if (!id) return;
+    const target = document.getElementById(`note-${id}`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('is-anchor-highlight');
+      void target.offsetWidth;
+      target.classList.add('is-anchor-highlight');
+      setTimeout(() => target.classList.remove('is-anchor-highlight'), 2200);
+    }
+    onLocate?.(id);
+  });
+}
+
+export function createShareController({
+  buttonEl = null,
+  appEl = null,
+  showToast = () => {},
+  getPageShareDescriptor = () => null,
+  getNotes = () => [],
+  getTagIsPublic = () => null,
+} = {}) {
+  let modalEl = null;
+  let currentMode = null; // 'page' | 'note'
+  let pageDraft = null;
+  let noteDraft = null;
+
+  function close() {
+    if (!modalEl) return;
+    modalEl.classList.add('hidden');
+    currentMode = null;
+    pageDraft = null;
+    noteDraft = null;
+  }
+
+  function ensureModal() {
+    if (modalEl) return modalEl;
+    modalEl = document.getElementById('share-modal');
+    if (!modalEl) {
+      modalEl = document.createElement('div');
+      modalEl.id = 'share-modal';
+      modalEl.className = 'share-modal hidden';
+      modalEl.setAttribute('role', 'dialog');
+      modalEl.setAttribute('aria-modal', 'true');
+      modalEl.setAttribute('aria-label', '分享');
+      document.body.appendChild(modalEl);
+    }
+    modalEl.addEventListener('click', (e) => {
+      if (e.target === modalEl || e.target.closest('[data-share-close]')) {
+        close();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modalEl && !modalEl.classList.contains('hidden')) {
+        close();
+      }
+    });
+    return modalEl;
+  }
+
+  function computeCurrentUrl() {
+    if (currentMode === 'note' && noteDraft) {
+      return noteDraft.url;
+    }
+    if (currentMode === 'page' && pageDraft) {
+      const q = buildPageQueryString({
+        defaultOrder: pageDraft.defaultOrder,
+        order: pageDraft.supportsOrder ? pageDraft.order : pageDraft.defaultOrder,
+        fulltext: pageDraft.supportsFulltext ? pageDraft.fulltext : false,
+        starred: pageDraft.supportsStarred ? pageDraft.starred : false,
+        tag: pageDraft.supportsTag && pageDraft.includeTag ? pageDraft.tag : '',
+        view: pageDraft.supportsView ? pageDraft.view : '',
+        defaultView: pageDraft.defaultView || '',
+      });
+      return `${window.location.origin}${pageDraft.path}${q}`;
+    }
+    return window.location.href;
+  }
+
+  function renderModal() {
+    const el = ensureModal();
+    const shareUrl = computeCurrentUrl();
+    const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+    if (currentMode === 'note' && noteDraft) {
+      const hintHtml = noteDraft.showFirstTimeTopicHint
+        ? `<div class="share-hint-banner">单条笔记的分享链接会统一指向所属主题「${escapeHtml(noteDraft.tagName)}」，打开后将在页面顶部全文展示。</div>`
+        : '';
+      el.innerHTML = `
+        <div class="share-sheet">
+          <div class="share-sheet-head">
+            <span class="share-sheet-title">分享这条思考</span>
+            <button type="button" class="share-close-btn" data-share-close aria-label="关闭" title="关闭">×</button>
+          </div>
+          <div class="share-preview-box">
+            <p class="share-preview-excerpt">${escapeHtml(noteDraft.excerpt || '（无正文摘录）')}</p>
+            <div class="share-preview-meta">${escapeHtml(noteDraft.metaLine)}</div>
+          </div>
+          ${hintHtml}
+          <div class="share-url-preview" title="${escapeHtml(shareUrl)}">${escapeHtml(shareUrl)}</div>
+          <div class="share-actions-row">
+            <button type="button" class="share-btn-primary" data-share-copy-url>复制链接</button>
+            <button type="button" class="share-btn-secondary" data-share-copy-quote>复制摘录与链接</button>
+            ${canNativeShare ? '<button type="button" class="share-btn-secondary" data-share-native>系统分享</button>' : ''}
+          </div>
+        </div>
+      `;
+    } else if (currentMode === 'page' && pageDraft) {
+      const optionRows = [];
+      if (pageDraft.supportsOrder) {
+        optionRows.push(`
+          <div class="share-option-row">
+            <span class="share-option-label">排序方式</span>
+            <div class="share-seg-group" role="group" aria-label="排序方式">
+              <button type="button" class="share-seg-btn ${pageDraft.order === 'asc' ? 'is-active' : ''}" data-share-order="asc">从旧到新</button>
+              <button type="button" class="share-seg-btn ${pageDraft.order === 'desc' ? 'is-active' : ''}" data-share-order="desc">从新到旧</button>
+            </div>
+          </div>
+        `);
+      }
+      if (pageDraft.supportsFulltext) {
+        optionRows.push(`
+          <label class="share-option-row share-check-row">
+            <span class="share-option-label">默认展开全部长文</span>
+            <input type="checkbox" class="share-check-input" data-share-toggle="fulltext" ${pageDraft.fulltext ? 'checked' : ''} />
+          </label>
+        `);
+      }
+      if (pageDraft.supportsStarred) {
+        optionRows.push(`
+          <label class="share-option-row share-check-row">
+            <span class="share-option-label">仅看本页星标</span>
+            <input type="checkbox" class="share-check-input" data-share-toggle="starred" ${pageDraft.starred ? 'checked' : ''} />
+          </label>
+        `);
+      }
+      if (pageDraft.supportsTag && pageDraft.tag) {
+        optionRows.push(`
+          <label class="share-option-row share-check-row">
+            <span class="share-option-label">保留主题筛选「${escapeHtml(pageDraft.tag)}」</span>
+            <input type="checkbox" class="share-check-input" data-share-toggle="includeTag" ${pageDraft.includeTag ? 'checked' : ''} />
+          </label>
+        `);
+      }
+      if (pageDraft.supportsView) {
+        optionRows.push(`
+          <div class="share-option-row">
+            <span class="share-option-label">目录视图</span>
+            <div class="share-seg-group" role="group" aria-label="目录视图">
+              <button type="button" class="share-seg-btn ${pageDraft.view === 'grid' ? 'is-active' : ''}" data-share-view="grid">卡片</button>
+              <button type="button" class="share-seg-btn ${pageDraft.view === 'list' ? 'is-active' : ''}" data-share-view="list">列表</button>
+            </div>
+          </div>
+        `);
+      }
+
+      el.innerHTML = `
+        <div class="share-sheet">
+          <div class="share-sheet-head">
+            <span class="share-sheet-title">分享当前页面</span>
+            <button type="button" class="share-close-btn" data-share-close aria-label="关闭" title="关闭">×</button>
+          </div>
+          <div class="share-preview-box">
+            <p class="share-preview-title">${escapeHtml(pageDraft.title)}</p>
+            ${pageDraft.subtitle ? `<div class="share-preview-meta">${escapeHtml(pageDraft.subtitle)}</div>` : ''}
+          </div>
+          ${optionRows.length ? `<div class="share-options">${optionRows.join('')}</div>` : ''}
+          <div class="share-url-preview" title="${escapeHtml(shareUrl)}">${escapeHtml(shareUrl)}</div>
+          <div class="share-actions-row">
+            <button type="button" class="share-btn-primary" data-share-copy-url>复制链接</button>
+            <button type="button" class="share-btn-secondary" data-share-copy-quote>复制标题与链接</button>
+            ${canNativeShare ? '<button type="button" class="share-btn-secondary" data-share-native>系统分享</button>' : ''}
+          </div>
+        </div>
+      `;
+    } else {
+      return;
+    }
+
+    el.classList.remove('hidden');
+
+    for (const btn of el.querySelectorAll('[data-share-order]')) {
+      btn.addEventListener('click', () => {
+        if (!pageDraft) return;
+        pageDraft.order = btn.dataset.shareOrder === 'desc' ? 'desc' : 'asc';
+        renderModal();
+      });
+    }
+    for (const btn of el.querySelectorAll('[data-share-view]')) {
+      btn.addEventListener('click', () => {
+        if (!pageDraft) return;
+        pageDraft.view = btn.dataset.shareView === 'list' ? 'list' : 'grid';
+        renderModal();
+      });
+    }
+    for (const input of el.querySelectorAll('[data-share-toggle]')) {
+      input.addEventListener('change', () => {
+        if (!pageDraft) return;
+        const key = input.dataset.shareToggle;
+        if (key === 'fulltext' || key === 'starred' || key === 'includeTag') {
+          pageDraft[key] = Boolean(input.checked);
+          renderModal();
+        }
+      });
+    }
+
+    const finalizeNoteHint = () => {
+      if (currentMode === 'note' && noteDraft?.showFirstTimeTopicHint) {
+        markTopicRedirectHintSeen();
+      }
+    };
+
+    el.querySelector('[data-share-copy-url]')?.addEventListener('click', async () => {
+      const ok = await safeCopyText(computeCurrentUrl());
+      finalizeNoteHint();
+      close();
+      showToast(ok ? '已复制分享链接' : '复制失败，请手动复制');
+    });
+
+    el.querySelector('[data-share-copy-quote]')?.addEventListener('click', async () => {
+      const url = computeCurrentUrl();
+      let payload = url;
+      if (currentMode === 'note' && noteDraft) {
+        const suffix = noteDraft.tagName ? `${SITE_NAME} · ${noteDraft.tagName}` : SITE_NAME;
+        payload = noteDraft.excerpt ? `「${noteDraft.excerpt}」—— ${suffix}\n${url}` : `${suffix}\n${url}`;
+      } else if (currentMode === 'page' && pageDraft) {
+        payload = `${pageDraft.title}\n${url}`;
+      }
+      const ok = await safeCopyText(payload);
+      finalizeNoteHint();
+      close();
+      showToast(ok ? '已复制到剪贴板' : '复制失败，请手动复制');
+    });
+
+    el.querySelector('[data-share-native]')?.addEventListener('click', async () => {
+      const url = computeCurrentUrl();
+      const title =
+        currentMode === 'note' && noteDraft
+          ? noteDraft.tagName
+            ? `${noteDraft.tagName} · ${SITE_NAME}`
+            : SITE_NAME
+          : pageDraft?.title || SITE_NAME;
+      const text =
+        currentMode === 'note' && noteDraft
+          ? noteDraft.excerpt
+          : pageDraft?.subtitle || pageDraft?.title || '';
+      try {
+        finalizeNoteHint();
+        await navigator.share({ title, text, url });
+        close();
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          const ok = await safeCopyText(url);
+          close();
+          showToast(ok ? '已复制分享链接' : '分享取消');
+        }
+      }
+    });
+  }
+
+  function openPageShare() {
+    if (isSitePrivate()) return;
+    const desc = getPageShareDescriptor?.();
+    if (!desc || desc.disabled) return;
+    currentMode = 'page';
+    noteDraft = null;
+    pageDraft = {
+      title: desc.title || SITE_NAME,
+      subtitle: desc.subtitle || '',
+      path: desc.path || window.location.pathname,
+      defaultOrder: desc.defaultOrder === 'desc' ? 'desc' : 'asc',
+      order: desc.order === 'desc' ? 'desc' : 'asc',
+      supportsOrder: Boolean(desc.supportsOrder),
+      supportsFulltext: Boolean(desc.supportsFulltext),
+      fulltext: Boolean(desc.fulltext),
+      supportsStarred: Boolean(desc.supportsStarred),
+      starred: Boolean(desc.starred),
+      supportsTag: Boolean(desc.supportsTag && desc.tag),
+      tag: desc.tag || '',
+      includeTag: Boolean(desc.tag),
+      supportsView: Boolean(desc.supportsView),
+      view: desc.view || desc.defaultView || 'grid',
+      defaultView: desc.defaultView || 'grid',
+    };
+    renderModal();
+  }
+
+  function openNoteShare(note) {
+    const tagIsPublic = typeof getTagIsPublic === 'function' ? getTagIsPublic(note) : null;
+    if (!canShareNote(note, { tagIsPublic })) return;
+    const { url, tagName, isRedirectedToTopic } = buildCanonicalNoteShareUrl(note, {
+      fallbackPath: window.location.pathname,
+    });
+    const plain = stripMarkdownToPlainText(note.content || '');
+    const excerpt = truncatePlainText(plain, 84);
+    const authorPart = note.author?.name ? `${note.author.name}` : '';
+    const tagPart = tagName ? `主题「${tagName}」` : '';
+    const metaLine = [authorPart, tagPart].filter(Boolean).join(' · ') || SITE_NAME;
+    const showFirstTimeTopicHint = Boolean(isRedirectedToTopic && !hasSeenTopicRedirectHint());
+    currentMode = 'note';
+    pageDraft = null;
+    noteDraft = {
+      id: note.id,
+      url,
+      tagName,
+      excerpt,
+      metaLine,
+      showFirstTimeTopicHint,
+    };
+    renderModal();
+  }
+
+  function syncButton() {
+    if (!buttonEl) return;
+    if (isSitePrivate()) {
+      buttonEl.classList.add('hidden');
+      return;
+    }
+    const desc = getPageShareDescriptor?.();
+    const visible = Boolean(desc && !desc.disabled);
+    buttonEl.classList.toggle('hidden', !visible);
+  }
+
+  buttonEl?.addEventListener('click', () => {
+    openPageShare();
+  });
+
+  appEl?.addEventListener('click', (e) => {
+    const target = e.target;
+    const el = target && typeof target.closest === 'function' ? target : target?.parentElement;
+    const btn = el?.closest?.('[data-share-note]');
+    if (!btn) return;
+    const id = Number(btn.dataset.shareNote || 0);
+    if (!id) return;
+    const list = typeof getNotes === 'function' ? getNotes() : [];
+    const note = (list || []).find((n) => Number(n?.id) === id);
+    if (!note) return;
+    openNoteShare(note);
+  });
+
+  return {
+    syncButton,
+    openPageShare,
+    openNoteShare,
+    close,
+  };
 }
 
 function createNoteNavigation(collapseButton, isBlocked, upIcon, downIcon) {
@@ -2040,6 +2643,8 @@ function createNoteNavigation(collapseButton, isBlocked, upIcon, downIcon) {
     if (event.target.isContentEditable || event.target.closest?.(
       'input, textarea, select, [role="textbox"], [role="dialog"], [role="slider"], [role="listbox"], .typo-bar, .tag-manage-panel'
     ) || window.getSelection()?.isCollapsed === false) return;
+    const shareModal = document.getElementById('share-modal');
+    if (shareModal && !shareModal.classList.contains('hidden')) return;
     const rect = nav.getBoundingClientRect();
     if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
     if (jump(event.key === 'ArrowDown' ? 1 : -1)) event.preventDefault();

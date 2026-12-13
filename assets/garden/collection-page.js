@@ -11,16 +11,19 @@ import {
 } from './markdown.js';
 import {
   bindEntryMarkActions,
+  bindFeaturedNoteCard,
   bindQuoteLinkClicks,
   buildNoteReplyWriteHref,
+  buildPageQueryString,
   buildViewerCacheScope,
+  canShareNote,
   clearAllReadingSwrCaches,
   consumeBootstrapData,
-  copyTextSilently,
+  copyCanonicalNoteLink,
   createAmbientHeaderController,
   createInlineEditController,
   createLongEntryFoldController,
-  fullTextQuery,
+  createShareController,
   createToastController,
   formatCharCount,
   getBeijingYear,
@@ -29,16 +32,19 @@ import {
   ICON_SORT_ASC,
   ICON_SORT_DESC,
   initReadingTopbarAndSearch,
+  readPageQueryParams,
   readSessionSwrCache,
   registerAppServiceWorker,
   renderBrowseTabsHtml,
   renderEntryFooterHtml,
+  renderFeaturedNoteCardHtml,
   renderIndexFooterHtml,
   renderIndexSkeletonHtml,
   renderNoteQuoteLinksHtml,
   renderPrivateSiteDoorwayHtml,
   scrollToHashAnchor,
   SITE_LOGO_HTML,
+  syncPageUrlQuery,
   toPlainCaption,
   writeSessionSwrCache,
 } from './reading-shared.js';
@@ -74,7 +80,10 @@ export function initCollectionPage(mode = 'stars') {
   const appEl = document.getElementById('app');
   const primaryNavLinkEl = document.getElementById('primary-nav-link');
   const orderToggleEl = document.getElementById('order-toggle');
+  const shareTriggerEl = document.getElementById('share-trigger');
   const toastEl = document.getElementById('toast');
+
+  const initialQuery = readPageQueryParams({ defaultOrder: 'desc' });
 
   const state = {
     user: null,
@@ -82,8 +91,10 @@ export function initCollectionPage(mode = 'stars') {
     isolationEnabled: true,
     lastDataIsolated: null,
     prefs: getStoredPrefs(),
-    order: 'desc', // default: note creation time newest first
-    filterTag: '',
+    order: initialQuery.order, // default: note creation time newest first
+    fulltext: initialQuery.fulltext,
+    featuredNoteId: initialQuery.noteId,
+    filterTag: initialQuery.tag,
     loaded: false,
     unauthorized: false,
     allTags: [],
@@ -118,6 +129,42 @@ export function initCollectionPage(mode = 'stars') {
 
   const showToast = createToastController(toastEl);
   const ambientHeader = createAmbientHeaderController({ shellEl });
+
+  const share = createShareController({
+    buttonEl: shareTriggerEl,
+    appEl,
+    showToast,
+    getNotes: () => state.notes,
+    getPageShareDescriptor: () => {
+      if (cfg.requireAuth || state.unauthorized) {
+        return { disabled: true };
+      }
+      return {
+        title: cfg.pageTitle,
+        subtitle: state.notes.length
+          ? `${cfg.subtitlePrefix} · ${state.notes.length} 段`
+          : cfg.subtitlePrefix,
+        path: cfg.pagePath,
+        defaultOrder: 'desc',
+        order: state.order,
+        supportsOrder: true,
+        supportsFulltext: true,
+        fulltext: state.fulltext,
+        supportsTag: Boolean(state.filterTag),
+        tag: state.filterTag,
+      };
+    },
+  });
+
+  function syncCollectionUrlQuery() {
+    syncPageUrlQuery({
+      defaultOrder: 'desc',
+      order: state.order,
+      fulltext: state.fulltext,
+      tag: state.filterTag,
+      noteId: state.featuredNoteId,
+    });
+  }
 
   const fold = createLongEntryFoldController({
     rootEl: appEl,
@@ -191,19 +238,34 @@ export function initCollectionPage(mode = 'stars') {
 
   function updatePageShareMeta() {
     const count = state.notes.length;
+    const featured = state.featuredNoteId
+      ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+      : null;
     const latest = count
       ? state.order === 'desc'
         ? state.notes[0]
         : state.notes[count - 1]
       : null;
-    const snippet = latest ? toPlainCaption(latest.content, 54) : '';
+    const focusNote = featured || latest;
+    const snippet = focusNote ? toPlainCaption(focusNote.content, 54) : '';
+    const q = buildPageQueryString({
+      defaultOrder: 'desc',
+      order: state.order,
+      fulltext: state.fulltext,
+      tag: state.filterTag,
+      noteId: state.featuredNoteId,
+    });
     updateShareMeta({
-      title: cfg.pageTitle,
+      title: featured && snippet
+        ? `「${toPlainCaption(featured.content, 26)}」· ${cfg.pageTitle}`
+        : cfg.pageTitle,
       description:
-        mode === 'stars' && count > 0 && snippet
-          ? `共 ${count} 段星标思考 · ${snippet}`
-          : `${cfg.subtitlePrefix} · ${SITE_NAME}`,
-      url: `${window.location.origin}${cfg.pagePath}${fullTextQuery()}`,
+        featured && snippet
+          ? `${featured.author?.name ? `${featured.author.name}：` : ''}${snippet}`
+          : mode === 'stars' && count > 0 && snippet
+            ? `共 ${count} 段星标思考 · ${snippet}`
+            : `${cfg.subtitlePrefix} · ${SITE_NAME}`,
+      url: `${window.location.origin}${cfg.pagePath}${q}`,
     });
   }
 
@@ -313,6 +375,7 @@ export function initCollectionPage(mode = 'stars') {
         note,
         user: state.user,
         canEdit: editable,
+        canShare: canShareNote(note),
         replyHref,
         tagPillHtml,
         authorColor,
@@ -344,6 +407,43 @@ export function initCollectionPage(mode = 'stars') {
       ? `<section class="essay-stream">${parts.join('')}</section>`
       : `<div class="state-message">${escapeHtml(cfg.emptyText)}</div>`;
 
+    const featuredNote = state.featuredNoteId
+      ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+      : null;
+    let featuredHtml = '';
+    if (featuredNote) {
+      const fColor = getAuthorColor(featuredNote.author?.color);
+      const fTagName = (featuredNote.tags && featuredNote.tags[0]) || '';
+      const fEditable = editor.canEditNote(featuredNote);
+      const fReplyHref = state.user ? buildNoteReplyWriteHref(featuredNote, fTagName) : '';
+      const fTagPillHtml = fTagName
+        ? `<a class="entry-tag-link" href="/nian/${encodeURIComponent(fTagName)}"># ${escapeHtml(fTagName)}</a>`
+        : '';
+      const fFooterHtml = renderEntryFooterHtml({
+        note: featuredNote,
+        user: state.user,
+        canEdit: fEditable,
+        canStar: fEditable,
+        showEdit: false,
+        canShare: canShareNote(featuredNote),
+        replyHref: fReplyHref,
+        tagPillHtml: fTagPillHtml,
+        authorColor: fColor,
+        authorName: featuredNote.author?.name || '',
+        authorHref: featuredNote.author?.id
+          ? `/nian/authors/${encodeURIComponent(featuredNote.author.id)}`
+          : '/nian/authors',
+        showAuthorName: true,
+        timeText: formatTimestamp(featuredNote.createdAt),
+      });
+      featuredHtml = renderFeaturedNoteCardHtml({
+        note: featuredNote,
+        footerHtml: fFooterHtml,
+        quoteLinksHtml: renderNoteQuoteLinksHtml(featuredNote),
+        hasInList: visibleNotes.some((n) => Number(n.id) === Number(featuredNote.id)),
+      });
+    }
+
     appEl.innerHTML = `
       <section class="index-header">
         <h1 class="index-title" aria-label="${escapeHtml(SITE_NAME)}">${SITE_LOGO_HTML}</h1>
@@ -351,9 +451,20 @@ export function initCollectionPage(mode = 'stars') {
       ${tabsHtml}
       ${summaryBarHtml}
       ${filterBarHtml}
+      ${featuredHtml}
       ${streamHtml}
       ${siteFooterHtml}
     `;
+
+    bindFeaturedNoteCard(appEl, {
+      onDismiss: () => {
+        state.featuredNoteId = null;
+        syncCollectionUrlQuery();
+        renderMarkup();
+        updatePageShareMeta();
+      },
+    });
+    share.syncButton();
 
     document.getElementById('collection-inline-order')?.addEventListener('click', toggleOrder);
 
@@ -364,7 +475,9 @@ export function initCollectionPage(mode = 'stars') {
         }
         if (state.editingNoteId) editor.resetEditState();
         state.filterTag = btn.dataset.filterTag || '';
+        syncCollectionUrlQuery();
         renderMarkup();
+        updatePageShareMeta();
       });
     }
 
@@ -382,6 +495,8 @@ export function initCollectionPage(mode = 'stars') {
           state.notes = state.notes.filter((n) => Number(n.id) !== Number(noteId));
           renderMarkup();
           updatePageShareMeta();
+        } else if (state.featuredNoteId) {
+          renderMarkup();
         }
       },
     });
@@ -389,19 +504,13 @@ export function initCollectionPage(mode = 'stars') {
 
     for (const btn of appEl.querySelectorAll('[data-copy-anchor]')) {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.copyAnchor;
+        const id = Number(btn.dataset.copyAnchor || 0);
         if (!id) return;
-        const note = state.notes.find((n) => String(n.id) === String(id));
-        const tag = note?.tags?.[0] || '';
-        const anchorUrl = tag
-          ? `${window.location.origin}/nian/${encodeURIComponent(tag)}${fullTextQuery()}#note-${id}`
-          : `${window.location.origin}${cfg.pagePath}${fullTextQuery()}#note-${id}`;
-        try {
-          await copyTextSilently(anchorUrl);
-          showToast('已复制该段直达链接');
-        } catch {
-          showToast('复制失败，请手动复制地址栏链接');
-        }
+        const note = state.notes.find((n) => Number(n.id) === id) || { id, tags: [] };
+        await copyCanonicalNoteLink(note, {
+          fallbackPath: cfg.pagePath,
+          showToast,
+        });
       });
     }
 
@@ -416,7 +525,9 @@ export function initCollectionPage(mode = 'stars') {
     if (state.editingNoteId) editor.resetEditState();
     state.order = state.order === 'asc' ? 'desc' : 'asc';
     state.notes = [...state.notes].reverse();
+    syncCollectionUrlQuery();
     renderMarkup();
+    updatePageShareMeta();
   }
 
   async function loadCollection({ forceRefresh = false, silent = false } = {}) {
@@ -428,6 +539,7 @@ export function initCollectionPage(mode = 'stars') {
 
     const bootstrap = !forceRefresh ? consumeBootstrapData(cfg.bootstrapKind) : null;
     if (bootstrap?.privateSite) {
+      shareTriggerEl?.classList.add('hidden');
       appEl.innerHTML = renderPrivateSiteDoorwayHtml();
       return;
     }

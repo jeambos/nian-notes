@@ -15,16 +15,19 @@ import {
   aggregateNotesToDailyActivity,
   bindActivityHeatmaps,
   bindEntryMarkActions,
+  bindFeaturedNoteCard,
   bindQuoteLinkClicks,
   buildNoteReplyWriteHref,
+  buildPageQueryString,
   buildViewerCacheScope,
+  canShareNote,
   clearAllReadingSwrCaches,
   consumeBootstrapData,
-  copyTextSilently,
+  copyCanonicalNoteLink,
   createAmbientHeaderController,
   createInlineEditController,
   createLongEntryFoldController,
-  fullTextQuery,
+  createShareController,
   createStarFilterController,
   createToastController,
   formatCharCount,
@@ -37,6 +40,7 @@ import {
   ICON_SORT_DESC,
   ICON_STAR_FILLED,
   initReadingTopbarAndSearch,
+  readPageQueryParams,
   readSessionSwrCache,
   registerAppServiceWorker,
   SITE_LOGO_HTML,
@@ -44,11 +48,13 @@ import {
   renderBrowseTabsHtml,
   renderDetailSkeletonHtml,
   renderEntryFooterHtml,
+  renderFeaturedNoteCardHtml,
   renderIndexFooterHtml,
   renderIndexSkeletonHtml,
   renderNoteQuoteLinksHtml,
   renderPrivateSiteDoorwayHtml,
   scrollToHashAnchor,
+  syncPageUrlQuery,
   toPlainCaption,
   writeSessionSwrCache,
 } from './reading-shared.js';
@@ -60,6 +66,7 @@ const appEl = document.getElementById('app');
 const primaryNavLinkEl = document.getElementById('primary-nav-link');
 const orderToggleEl = document.getElementById('order-toggle');
 const starFilterToggleEl = document.getElementById('star-filter-toggle');
+const shareTriggerEl = document.getElementById('share-trigger');
 const toastEl = document.getElementById('toast');
 
 const state = {
@@ -68,6 +75,8 @@ const state = {
   lastDataIsolated: null,
   prefs: getStoredPrefs(),
   order: 'desc', // 'desc' (newest first) | 'asc'
+  fulltext: false,
+  featuredNoteId: null,
   heatmapMetric: 'count', // 'count' (default) | 'chars'
   currentAuthorKey: null,
   currentAuthor: null,
@@ -124,9 +133,60 @@ const starFilter = createStarFilterController({
   onChange: () => {
     if (!state.currentAuthorKey) return;
     if (state.editingNoteId) editor.resetEditState();
+    syncAuthorsUrlQuery();
     renderAuthorDetailMarkup();
+    updateAuthorDetailShareMeta(state.currentAuthorKey);
   },
 });
+
+const share = createShareController({
+  buttonEl: shareTriggerEl,
+  appEl,
+  showToast,
+  getNotes: () => state.notes,
+  getPageShareDescriptor: () => {
+    if (state.currentAuthorKey) {
+      if (!state.currentAuthor || !state.notes.length) return { disabled: true };
+      const totalChars = state.notes.reduce(
+        (sum, n) => sum + String(n.content || '').replace(/\s+/g, '').length,
+        0
+      );
+      return {
+        title: formatPageTitle(`${state.currentAuthor.name} · 作者`),
+        subtitle: `${state.notes.length} 段思考 · ${formatCharCount(totalChars)}`,
+        path: `/nian/authors/${encodeURIComponent(state.currentAuthor.id || state.currentAuthorKey)}`,
+        defaultOrder: 'desc',
+        order: state.order,
+        supportsOrder: true,
+        supportsFulltext: true,
+        fulltext: state.fulltext,
+        supportsStarred: true,
+        starred: starFilter.isActive(),
+        supportsTag: Boolean(state.filterTag),
+        tag: state.filterTag,
+      };
+    }
+    return {
+      title: formatPageTitle('作者'),
+      subtitle: state.allAuthors.length
+        ? `共 ${state.allAuthors.length} 位作者`
+        : '按作者浏览每一位书写者的思考足迹',
+      path: '/nian/authors',
+    };
+  },
+});
+
+function syncAuthorsUrlQuery() {
+  if (!state.currentAuthorKey) return;
+  syncPageUrlQuery({
+    defaultOrder: 'desc',
+    order: state.order,
+    fulltext: state.fulltext,
+    starred: starFilter.isActive(),
+    tag: state.filterTag,
+    noteId: state.featuredNoteId,
+  });
+}
 
 const editor = createInlineEditController({
   appEl,
@@ -458,6 +518,7 @@ function renderAuthorsIndexMarkup() {
     },
   });
   ambientHeader.start(appEl);
+  share.syncButton();
 }
 
 function updateAuthorsIndexShareMeta() {
@@ -476,6 +537,8 @@ async function renderAuthorsIndex({ forceRefresh = false, silent = false } = {})
   state.currentAuthorKey = null;
   state.currentAuthor = null;
   state.filterTag = '';
+  state.fulltext = false;
+  state.featuredNoteId = null;
   fold.reset();
   editor.resetEditState();
   document.title = formatPageTitle('作者');
@@ -488,10 +551,12 @@ async function renderAuthorsIndex({ forceRefresh = false, silent = false } = {})
   primaryNavLinkEl.onclick = null;
   syncOrderToggle();
   starFilter.setVisible(false);
+  share.syncButton();
   shellEl?.classList.remove('is-grid-index');
 
   const bootstrap = !forceRefresh ? consumeBootstrapData('authors-index') : null;
   if (bootstrap?.privateSite) {
+    shareTriggerEl?.classList.add('hidden');
     appEl.innerHTML = renderPrivateSiteDoorwayHtml();
     return;
   }
@@ -676,6 +741,7 @@ function renderAuthorDetailMarkup() {
       note,
       user: state.user,
       canEdit: editable,
+      canShare: canShareNote(note),
       replyHref,
       tagPillHtml,
       authorColor: c,
@@ -721,6 +787,38 @@ function renderAuthorDetailMarkup() {
        </div>`
     : '<div class="state-message">暂无符合条件的思考。</div>';
 
+  const featuredNote = state.featuredNoteId
+    ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
+  let featuredHtml = '';
+  if (featuredNote) {
+    const fTagName = (featuredNote.tags && featuredNote.tags[0]) || '';
+    const fEditable = editor.canEditNote(featuredNote);
+    const fReplyHref = state.user ? buildNoteReplyWriteHref(featuredNote, fTagName) : '';
+    const fTagPillHtml = fTagName
+      ? `<a class="entry-tag-link" href="/nian/${encodeURIComponent(fTagName)}"># ${escapeHtml(fTagName)}</a>`
+      : '';
+    const fFooterHtml = renderEntryFooterHtml({
+      note: featuredNote,
+      user: state.user,
+      canEdit: fEditable,
+      canStar: fEditable,
+      showEdit: false,
+      canShare: canShareNote(featuredNote),
+      replyHref: fReplyHref,
+      tagPillHtml: fTagPillHtml,
+      authorColor: c,
+      showAuthorName: false,
+      timeText: formatTimestamp(featuredNote.createdAt),
+    });
+    featuredHtml = renderFeaturedNoteCardHtml({
+      note: featuredNote,
+      footerHtml: fFooterHtml,
+      quoteLinksHtml: renderNoteQuoteLinksHtml(featuredNote),
+      hasInList: visibleNotes.some((n) => Number(n.id) === Number(featuredNote.id)),
+    });
+  }
+
   appEl.innerHTML = `
     <header class="essay-header">
       <div class="essay-title-row">
@@ -734,6 +832,7 @@ function renderAuthorDetailMarkup() {
       ${filterBarHtml}
       ${heatmapHtml}
     </header>
+    ${featuredHtml}
     <section class="essay-stream">
       ${visibleNotes.length ? parts.join('') : emptyStreamHtml}
     </section>
@@ -743,9 +842,21 @@ function renderAuthorDetailMarkup() {
   for (const btn of appEl.querySelectorAll('[data-clear-star-filter]')) {
     btn.addEventListener('click', () => {
       starFilter.reset();
+      syncAuthorsUrlQuery();
       renderAuthorDetailMarkup();
+      updateAuthorDetailShareMeta(state.currentAuthorKey);
     });
   }
+
+  bindFeaturedNoteCard(appEl, {
+    onDismiss: () => {
+      state.featuredNoteId = null;
+      syncAuthorsUrlQuery();
+      renderAuthorDetailMarkup();
+      updateAuthorDetailShareMeta(state.currentAuthorKey);
+    },
+  });
+  share.syncButton();
 
   editor.hydrateActiveEditor();
   editor.bindEditButtons();
@@ -762,7 +873,7 @@ function renderAuthorDetailMarkup() {
           state.order
         );
       }
-      if (kind === 'star' && starFilter.isActive()) {
+      if ((kind === 'star' && starFilter.isActive()) || state.featuredNoteId) {
         renderAuthorDetailMarkup();
       }
     },
@@ -796,48 +907,68 @@ function renderAuthorDetailMarkup() {
       }
       if (state.editingNoteId) editor.resetEditState();
       state.filterTag = btn.dataset.filterTag || '';
+      syncAuthorsUrlQuery();
       renderAuthorDetailMarkup();
+      updateAuthorDetailShareMeta(state.currentAuthorKey);
     });
   }
 
   for (const btn of appEl.querySelectorAll('[data-copy-anchor]')) {
     btn.addEventListener('click', async () => {
-      const id = btn.dataset.copyAnchor;
+      const id = Number(btn.dataset.copyAnchor || 0);
       if (!id || !state.currentAuthor) return;
-      const anchorUrl = `${window.location.origin}/nian/authors/${encodeURIComponent(state.currentAuthor.id)}${fullTextQuery()}#note-${id}`;
-      try {
-        await copyTextSilently(anchorUrl);
-        showToast('已复制该段直达链接');
-      } catch {
-        showToast('复制失败，请手动复制地址栏链接');
-      }
+      const note = state.notes.find((n) => Number(n.id) === id) || { id, tags: [] };
+      await copyCanonicalNoteLink(note, {
+        fallbackPath: `/nian/authors/${encodeURIComponent(state.currentAuthor.id)}`,
+        showToast,
+      });
     });
   }
 }
 
 function updateAuthorDetailShareMeta(authorKey) {
   const name = state.currentAuthor?.name || authorKey;
+  const featured = state.featuredNoteId
+    ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
   const latest = state.notes.length
     ? state.order === 'desc'
       ? state.notes[0]
       : state.notes[state.notes.length - 1]
     : null;
-  const snippet = latest ? toPlainCaption(latest.content, 58) : '';
+  const focusNote = featured || latest;
+  const snippet = focusNote ? toPlainCaption(focusNote.content, 58) : '';
+  const q = buildPageQueryString({
+    defaultOrder: 'desc',
+    order: state.order,
+    fulltext: state.fulltext,
+    starred: starFilter.isActive(),
+    tag: state.filterTag,
+    noteId: state.featuredNoteId,
+  });
   updateShareMeta({
-    title: formatPageTitle(`${name} · 作者`),
-    description: snippet
-      ? `${name} 的 ${state.notes.length} 段思考 · ${snippet}`
-      : `收录 ${name} 的 ${state.notes.length} 段思考 · ${SITE_NAME}`,
-    url: `${window.location.origin}/nian/authors/${encodeURIComponent(state.currentAuthor?.id || authorKey)}${fullTextQuery()}`,
+    title: featured && snippet
+      ? `「${toPlainCaption(featured.content, 26)}」· ${formatPageTitle(`${name} · 作者`)}`
+      : formatPageTitle(`${name} · 作者`),
+    description: featured && snippet
+      ? `${name}：${snippet}`
+      : snippet
+        ? `${name} 的 ${state.notes.length} 段思考 · ${snippet}`
+        : `收录 ${name} 的 ${state.notes.length} 段思考 · ${SITE_NAME}`,
+    url: `${window.location.origin}/nian/authors/${encodeURIComponent(state.currentAuthor?.id || authorKey)}${q}`,
   });
 }
 
 async function renderAuthorDetail(authorKey, { silentLoading = false, forceRefresh = false } = {}) {
   const reqSeq = ++authorsRouteReqSeq;
+  const qp = readPageQueryParams({ defaultOrder: 'desc' });
   ambientHeader.stop();
   state.currentAuthorKey = authorKey;
   if (!silentLoading) {
-    state.filterTag = '';
+    state.order = qp.order;
+    state.fulltext = qp.fulltext;
+    state.filterTag = qp.tag;
+    state.featuredNoteId = qp.noteId;
     fold.reset();
     editor.resetEditState();
   }
@@ -859,6 +990,8 @@ async function renderAuthorDetail(authorKey, { silentLoading = false, forceRefre
   syncOrderToggle();
   if (!silentLoading) starFilter.reset();
   starFilter.setVisible(true);
+  if (!silentLoading) starFilter.setActive(qp.starred);
+  share.syncButton();
 
   const lowerKey = String(authorKey || '').toLowerCase();
 
@@ -1007,9 +1140,11 @@ orderToggleEl?.addEventListener('click', () => {
   if (state.editingNoteId) editor.resetEditState();
   state.order = state.order === 'asc' ? 'desc' : 'asc';
   syncOrderToggle();
+  syncAuthorsUrlQuery();
   if (state.notes.length) {
     state.notes = [...state.notes].reverse();
     renderAuthorDetailMarkup();
+    updateAuthorDetailShareMeta(state.currentAuthorKey);
   }
 });
 

@@ -15,16 +15,19 @@ import {
   aggregateNotesToDailyActivity,
   bindActivityHeatmaps,
   bindEntryMarkActions,
+  bindFeaturedNoteCard,
   bindQuoteLinkClicks,
   buildNoteReplyWriteHref,
+  buildPageQueryString,
   buildViewerCacheScope,
+  canShareNote,
   clearAllReadingSwrCaches,
   consumeBootstrapData,
-  copyTextSilently,
+  copyCanonicalNoteLink,
   createAmbientHeaderController,
   createInlineEditController,
   createLongEntryFoldController,
-  fullTextQuery,
+  createShareController,
   createStarFilterController,
   createToastController,
   formatCharCount,
@@ -41,6 +44,7 @@ import {
   ICON_STAR_FILLED,
   initReadingTopbarAndSearch,
   normalizeTagName,
+  readPageQueryParams,
   readSessionSwrCache,
   registerAppServiceWorker,
   SITE_LOGO_HTML,
@@ -48,11 +52,13 @@ import {
   renderBrowseTabsHtml,
   renderDetailSkeletonHtml,
   renderEntryFooterHtml,
+  renderFeaturedNoteCardHtml,
   renderIndexFooterHtml,
   renderIndexSkeletonHtml,
   renderNoteQuoteLinksHtml,
   renderPrivateSiteDoorwayHtml,
   scrollToHashAnchor,
+  syncPageUrlQuery,
   toPlainCaption,
   writeSessionSwrCache,
 } from './reading-shared.js';
@@ -70,6 +76,7 @@ const primaryNavLinkEl = document.getElementById('primary-nav-link');
 const tagWriteLinkEl = document.getElementById('tag-write-link');
 const orderToggleEl = document.getElementById('order-toggle');
 const starFilterToggleEl = document.getElementById('star-filter-toggle');
+const shareTriggerEl = document.getElementById('share-trigger');
 const toastEl = document.getElementById('toast');
 
 const VIEW_MODE_KEY = 'nian_index_view_v1';
@@ -118,6 +125,8 @@ const state = {
   prefs: getStoredPrefs(),
   viewMode: getStoredViewMode(),
   order: 'asc',
+  fulltext: false,
+  featuredNoteId: null,
   currentTag: null,
   currentTagMeta: null,
   allTags: [],
@@ -196,9 +205,71 @@ const starFilter = createStarFilterController({
   onChange: () => {
     if (!state.currentTag) return;
     if (state.editingNoteId) editor.resetEditState();
+    syncGardenUrlQuery();
     renderEssayMarkup();
+    updateTagEssayShareMeta(state.currentTag);
   },
 });
+
+const share = createShareController({
+  buttonEl: shareTriggerEl,
+  appEl,
+  showToast,
+  getNotes: () => state.notes,
+  getTagIsPublic: () => state.currentTagMeta?.isPublic,
+  getPageShareDescriptor: () => {
+    if (state.currentTag) {
+      if (state.currentTagMeta?.isPublic === false || !state.notes.length) {
+        return { disabled: true };
+      }
+      const totalChars = state.notes.reduce(
+        (sum, n) => sum + String(n.content || '').replace(/\s+/g, '').length,
+        0
+      );
+      return {
+        title: formatPageTitle(state.currentTag),
+        subtitle: `${state.notes.length} 段思考 · ${formatCharCount(totalChars)}`,
+        path: `/nian/${encodeURIComponent(state.currentTag)}`,
+        defaultOrder: 'asc',
+        order: state.order,
+        supportsOrder: true,
+        supportsFulltext: true,
+        fulltext: state.fulltext,
+        supportsStarred: true,
+        starred: starFilter.isActive(),
+      };
+    }
+    const totalNotes = state.allTags.reduce((sum, t) => sum + Number(t.count || 0), 0);
+    return {
+      title: SITE_NAME,
+      subtitle:
+        state.allTags.length && totalNotes
+          ? `共 ${state.allTags.length} 个主题、${totalNotes} 段思考`
+          : SITE_DESCRIPTION,
+      path: '/nian',
+      supportsView: true,
+      view: state.viewMode,
+      defaultView: 'grid',
+    };
+  },
+});
+
+function syncGardenUrlQuery() {
+  if (state.currentTag) {
+    syncPageUrlQuery({
+      defaultOrder: 'asc',
+      order: state.order,
+      fulltext: state.fulltext,
+      starred: starFilter.isActive(),
+      noteId: state.featuredNoteId,
+    });
+  } else {
+    syncPageUrlQuery({
+      view: state.viewMode,
+      defaultView: 'grid',
+    });
+  }
+}
 
 const ambientHeader = createAmbientHeaderController({ shellEl });
 
@@ -645,12 +716,15 @@ function renderIndexMarkup() {
       if (state.viewMode === next) return;
       state.viewMode = next;
       saveStoredViewMode(next);
+      syncGardenUrlQuery();
       renderIndexMarkup();
+      updateIndexShareMeta();
     });
   }
 
   bindTagLinks(appEl);
   ambientHeader.start(appEl);
+  share.syncButton();
 }
 
 function updateIndexShareMeta() {
@@ -660,17 +734,22 @@ function updateIndexShareMeta() {
     state.allTags.length && totalNotes
       ? `共 ${state.allTags.length} 个主题、${totalNotes} 段思考${names.length ? ` · ${names.join('、')}` : ''}`
       : SITE_DESCRIPTION;
+  const q = buildPageQueryString({ view: state.viewMode, defaultView: 'grid' });
   updateShareMeta({
     title: SITE_NAME,
     description: desc,
-    url: `${window.location.origin}/nian`,
+    url: `${window.location.origin}/nian${q}`,
   });
 }
 
 async function renderIndex({ forceRefresh = false, silent = false } = {}) {
   const reqSeq = ++routeReqSeq;
+  const qp = readPageQueryParams({ defaultView: '' });
+  if (qp.view) state.viewMode = qp.view;
   state.currentTag = null;
   state.currentTagMeta = null;
+  state.fulltext = false;
+  state.featuredNoteId = null;
   fold.reset();
   editor.resetEditState();
   resetTagManageState();
@@ -684,12 +763,14 @@ async function renderIndex({ forceRefresh = false, silent = false } = {}) {
   tagWriteLinkEl?.classList.add('hidden');
   orderToggleEl.classList.add('hidden');
   starFilter.setVisible(false);
+  share.syncButton();
   shellEl?.classList.toggle('is-grid-index', state.viewMode === 'grid');
 
   // 1. Hydrate immediately from SSR bootstrap payload on initial page load (0 extra API latency)
   const bootstrap = !forceRefresh ? consumeBootstrapData('nian-index') : null;
   if (bootstrap?.privateSite) {
     shellEl?.classList.remove('is-grid-index');
+    shareTriggerEl?.classList.add('hidden');
     appEl.innerHTML = renderPrivateSiteDoorwayHtml();
     return;
   }
@@ -1099,6 +1180,7 @@ function renderEssayMarkup() {
       note,
       user: state.user,
       canEdit: editable,
+      canShare: canShareNote(note, { tagIsPublic: state.currentTagMeta?.isPublic }),
       replyHref,
       authorColor,
       authorName,
@@ -1142,6 +1224,38 @@ function renderEssayMarkup() {
          </div>
        </div>`;
 
+  const featuredNote = state.featuredNoteId
+    ? allNotes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
+  let featuredHtml = '';
+  if (featuredNote) {
+    const fColor = getAuthorColor(featuredNote.author?.color);
+    const fEditable = editor.canEditNote(featuredNote);
+    const fReplyHref = state.user ? buildNoteReplyWriteHref(featuredNote, tagName) : '';
+    const fFooterHtml = renderEntryFooterHtml({
+      note: featuredNote,
+      user: state.user,
+      canEdit: fEditable,
+      canStar: fEditable,
+      showEdit: false,
+      canShare: canShareNote(featuredNote, { tagIsPublic: state.currentTagMeta?.isPublic }),
+      replyHref: fReplyHref,
+      authorColor: fColor,
+      authorName: featuredNote.author?.name || '',
+      authorHref: featuredNote.author?.id
+        ? `/nian/authors/${encodeURIComponent(featuredNote.author.id)}`
+        : '/nian/authors',
+      showAuthorName: true,
+      timeText: formatTimestamp(featuredNote.createdAt),
+    });
+    featuredHtml = renderFeaturedNoteCardHtml({
+      note: featuredNote,
+      footerHtml: fFooterHtml,
+      quoteLinksHtml: renderNoteQuoteLinksHtml(featuredNote),
+      hasInList: notes.some((n) => Number(n.id) === Number(featuredNote.id)),
+    });
+  }
+
   appEl.innerHTML = `
     <header class="essay-header">
       <div class="essay-title-row">
@@ -1174,6 +1288,7 @@ function renderEssayMarkup() {
       ${managePanelHtml}
       <div id="topic-calendar" hidden></div>
     </header>
+    ${featuredHtml}
     <section class="essay-stream">
       ${streamHtml}
     </section>
@@ -1183,9 +1298,21 @@ function renderEssayMarkup() {
   for (const btn of appEl.querySelectorAll('[data-clear-star-filter]')) {
     btn.addEventListener('click', () => {
       starFilter.reset();
+      syncGardenUrlQuery();
       renderEssayMarkup();
+      updateTagEssayShareMeta(state.currentTag);
     });
   }
+
+  bindFeaturedNoteCard(appEl, {
+    onDismiss: () => {
+      state.featuredNoteId = null;
+      syncGardenUrlQuery();
+      renderEssayMarkup();
+      updateTagEssayShareMeta(state.currentTag);
+    },
+  });
+  share.syncButton();
 
   editor.hydrateActiveEditor();
   bindTagManageActions();
@@ -1202,7 +1329,7 @@ function renderEssayMarkup() {
           state.order
         );
       }
-      if (kind === 'star' && starFilter.isActive()) {
+      if ((kind === 'star' && starFilter.isActive()) || state.featuredNoteId) {
         renderEssayMarkup();
       }
     },
@@ -1260,15 +1387,15 @@ function renderEssayMarkup() {
 function bindCopyAnchorButtons() {
   for (const btn of appEl.querySelectorAll('[data-copy-anchor]')) {
     btn.addEventListener('click', async () => {
-      const id = btn.dataset.copyAnchor;
-      if (!id || !state.currentTag) return;
-      const anchorUrl = `${window.location.origin}/nian/${encodeURIComponent(state.currentTag)}${fullTextQuery()}#note-${id}`;
-      try {
-        await copyTextSilently(anchorUrl);
-        showToast('已复制该段直达链接');
-      } catch {
-        showToast('复制失败，请手动复制地址栏链接');
-      }
+      const id = Number(btn.dataset.copyAnchor || 0);
+      if (!id) return;
+      const note =
+        state.notes.find((n) => Number(n.id) === id) ||
+        (state.currentTag ? { id, tags: [state.currentTag] } : { id, tags: [] });
+      await copyCanonicalNoteLink(note, {
+        fallbackPath: state.currentTag ? `/nian/${encodeURIComponent(state.currentTag)}` : window.location.pathname,
+        showToast,
+      });
     });
   }
 }
@@ -1588,27 +1715,47 @@ function syncTagWriteLink(tagName) {
 }
 
 function updateTagEssayShareMeta(canonicalName) {
+  if (!canonicalName) return;
+  const featured = state.featuredNoteId
+    ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
   const latest = state.notes.length
     ? state.order === 'desc'
       ? state.notes[0]
       : state.notes[state.notes.length - 1]
     : null;
-  const snippet = latest ? toPlainCaption(latest.content, 58) : '';
+  const focusNote = featured || latest;
+  const snippet = focusNote ? toPlainCaption(focusNote.content, 58) : '';
+  const q = buildPageQueryString({
+    defaultOrder: 'asc',
+    order: state.order,
+    fulltext: state.fulltext,
+    starred: starFilter.isActive(),
+    noteId: state.featuredNoteId,
+  });
   updateShareMeta({
-    title: formatPageTitle(canonicalName),
-    description: snippet
-      ? `${state.notes.length} 段思考 · ${snippet}`
-      : `关于「${canonicalName}」的思考碎片与随记 · ${SITE_NAME}`,
-    url: `${window.location.origin}/nian/${encodeURIComponent(canonicalName)}${fullTextQuery()}`,
+    title: featured && snippet
+      ? `「${toPlainCaption(featured.content, 26)}」· ${formatPageTitle(canonicalName)}`
+      : formatPageTitle(canonicalName),
+    description: featured && snippet
+      ? `${featured.author?.name ? `${featured.author.name}：` : ''}${snippet}`
+      : snippet
+        ? `${state.notes.length} 段思考 · ${snippet}`
+        : `关于「${canonicalName}」的思考碎片与随记 · ${SITE_NAME}`,
+    url: `${window.location.origin}/nian/${encodeURIComponent(canonicalName)}${q}`,
   });
 }
 
 async function renderTagEssay(tagName, { forceRefresh = false, silent = false } = {}) {
   const reqSeq = ++routeReqSeq;
+  const qp = readPageQueryParams({ defaultOrder: 'asc' });
   ambientHeader.stop();
   if (state.currentTag !== tagName) state.calendarOpen = false;
   state.currentTag = tagName;
   state.currentTagMeta = null;
+  state.order = qp.order;
+  state.fulltext = qp.fulltext;
+  state.featuredNoteId = qp.noteId;
   fold.reset();
   editor.resetEditState();
   resetTagManageState();
@@ -1629,6 +1776,8 @@ async function renderTagEssay(tagName, { forceRefresh = false, silent = false } 
   syncOrderToggle();
   starFilter.reset();
   starFilter.setVisible(true);
+  starFilter.setActive(qp.starred);
+  share.syncButton();
 
   const tagKey = String(tagName || '').toLowerCase();
 
@@ -1792,9 +1941,11 @@ orderToggleEl.addEventListener('click', () => {
   if (state.editingNoteId) editor.resetEditState();
   state.order = state.order === 'asc' ? 'desc' : 'asc';
   syncOrderToggle();
+  syncGardenUrlQuery();
   if (state.notes.length) {
     state.notes = [...state.notes].reverse();
     renderEssayMarkup();
+    updateTagEssayShareMeta(state.currentTag);
   } else {
     renderTagEssay(state.currentTag);
   }

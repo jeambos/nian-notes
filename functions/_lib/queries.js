@@ -433,6 +433,7 @@ export async function queryTagDetail(
        n.author_id,
        u.display_name AS author_name,
        u.color AS author_color,
+       CASE WHEN ${PUBLIC_NOTE_PREDICATE} THEN 1 ELSE 0 END AS is_public,
        ${NOTE_TAGS_SUBQUERY_SQL} AS tag_names
      FROM notes n
      JOIN note_tags nt ON nt.note_id = n.id
@@ -494,6 +495,7 @@ export async function queryTagDetail(
     isStarred: Boolean(row.is_starred),
     starredAt: row.starred_at ? Number(row.starred_at) : null,
     isBookmarked: false,
+    isPublic: Boolean(row.is_public),
     content: row.content,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -764,6 +766,7 @@ export async function queryDateDetail(
        n.author_id,
        u.display_name AS author_name,
        u.color AS author_color,
+       CASE WHEN ${PUBLIC_NOTE_PREDICATE} THEN 1 ELSE 0 END AS is_public,
        ${NOTE_TAGS_SUBQUERY_SQL} AS tag_names
      FROM notes n
      LEFT JOIN users u ON u.id = n.author_id
@@ -833,6 +836,7 @@ export async function queryDateDetail(
     isStarred: Boolean(row.is_starred),
     starredAt: row.starred_at ? Number(row.starred_at) : null,
     isBookmarked: false,
+    isPublic: Boolean(row.is_public),
     content: row.content,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -1070,6 +1074,7 @@ export async function queryAuthorDetail(
          n.content,
          n.created_at,
          n.updated_at,
+         CASE WHEN ${PUBLIC_NOTE_PREDICATE} THEN 1 ELSE 0 END AS is_public,
          ${NOTE_TAGS_SUBQUERY_SQL} AS tag_names
        FROM notes n
        WHERE n.author_id = (
@@ -1132,6 +1137,7 @@ export async function queryAuthorDetail(
       isStarred: Boolean(row.is_starred),
       starredAt: row.starred_at ? Number(row.starred_at) : null,
       isBookmarked: false,
+      isPublic: Boolean(row.is_public),
       content: row.content,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
@@ -1193,6 +1199,7 @@ export async function queryStarredNotes(
        n.author_id,
        u.display_name AS author_name,
        u.color AS author_color,
+       CASE WHEN ${PUBLIC_NOTE_PREDICATE} THEN 1 ELSE 0 END AS is_public,
        ${NOTE_TAGS_SUBQUERY_SQL} AS tag_names
      FROM notes n
      LEFT JOIN users u ON u.id = n.author_id
@@ -1216,6 +1223,7 @@ export async function queryStarredNotes(
       isStarred: true,
       starredAt: row.starred_at ? Number(row.starred_at) : null,
       isBookmarked: false,
+      isPublic: Boolean(row.is_public),
       content: row.content,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
@@ -1272,6 +1280,7 @@ export async function queryBookmarkedNotes(db, userId, orderParam = 'desc') {
          ub.created_at AS bookmarked_at,
          u.display_name AS author_name,
          u.color AS author_color,
+         CASE WHEN ${PUBLIC_NOTE_PREDICATE} THEN 1 ELSE 0 END AS is_public,
          ${NOTE_TAGS_SUBQUERY_SQL} AS tag_names
        FROM user_bookmarks ub
        JOIN notes n ON n.id = ub.note_id
@@ -1299,6 +1308,7 @@ export async function queryBookmarkedNotes(db, userId, orderParam = 'desc') {
       starredAt: row.starred_at ? Number(row.starred_at) : null,
       isBookmarked: true,
       bookmarkedAt: row.bookmarked_at ? Number(row.bookmarked_at) : null,
+      isPublic: Boolean(row.is_public),
       content: row.content,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),

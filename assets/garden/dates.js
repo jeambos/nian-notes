@@ -12,16 +12,19 @@ import {
 import {
   bindActivityHeatmaps,
   bindEntryMarkActions,
+  bindFeaturedNoteCard,
   bindQuoteLinkClicks,
   buildNoteReplyWriteHref,
+  buildPageQueryString,
   buildViewerCacheScope,
+  canShareNote,
   clearAllReadingSwrCaches,
   consumeBootstrapData,
-  copyTextSilently,
+  copyCanonicalNoteLink,
   createAmbientHeaderController,
   createInlineEditController,
   createLongEntryFoldController,
-  fullTextQuery,
+  createShareController,
   createStarFilterController,
   createToastController,
   formatCharCount,
@@ -35,6 +38,7 @@ import {
   ICON_SORT_DESC,
   ICON_STAR_FILLED,
   initReadingTopbarAndSearch,
+  readPageQueryParams,
   readSessionSwrCache,
   registerAppServiceWorker,
   SITE_LOGO_HTML,
@@ -42,11 +46,13 @@ import {
   renderBrowseTabsHtml,
   renderDetailSkeletonHtml,
   renderEntryFooterHtml,
+  renderFeaturedNoteCardHtml,
   renderIndexFooterHtml,
   renderIndexSkeletonHtml,
   renderNoteQuoteLinksHtml,
   renderPrivateSiteDoorwayHtml,
   scrollToHashAnchor,
+  syncPageUrlQuery,
   toPlainCaption,
   writeSessionSwrCache,
 } from './reading-shared.js';
@@ -58,6 +64,7 @@ const appEl = document.getElementById('app');
 const primaryNavLinkEl = document.getElementById('primary-nav-link');
 const orderToggleEl = document.getElementById('order-toggle');
 const starFilterToggleEl = document.getElementById('star-filter-toggle');
+const shareTriggerEl = document.getElementById('share-trigger');
 const toastEl = document.getElementById('toast');
 
 const state = {
@@ -67,6 +74,8 @@ const state = {
   prefs: getStoredPrefs(),
   listOrder: 'desc', // 'desc' (newest day first) | 'asc' (oldest day first)
   detailOrder: 'asc', // 'asc' (chronological within the day) | 'desc'
+  fulltext: false,
+  featuredNoteId: null,
   heatmapMetric: 'count', // 'count' (default) | 'chars'
   calendarMonth: '', // 'YYYY-MM' displayed in the stationery mini calendar
   selectedDate: null, // 'YYYY-MM-DD' selected in calendar (shows that day's full timeline without leaving /dates)
@@ -93,9 +102,68 @@ const starFilter = createStarFilterController({
   onChange: () => {
     if (!state.currentDate) return;
     if (state.editingNoteId) editor.resetEditState();
+    syncDatesUrlQuery();
     renderDateDetailMarkup();
+    updateDateDetailShareMeta(state.currentDate, formatDateDots(state.currentDate));
   },
 });
+
+const share = createShareController({
+  buttonEl: shareTriggerEl,
+  appEl,
+  showToast,
+  getNotes: () => state.notes,
+  getPageShareDescriptor: () => {
+    if (state.currentDate) {
+      if (!state.notes.length) return { disabled: true };
+      const dots = formatDateDots(state.currentDate);
+      const totalChars = state.notes.reduce(
+        (sum, n) => sum + String(n.content || '').replace(/\s+/g, '').length,
+        0
+      );
+      return {
+        title: formatPageTitle(dots),
+        subtitle: `${state.notes.length} 段思考 · ${formatCharCount(totalChars)}`,
+        path: `/nian/dates/${encodeURIComponent(state.currentDate)}`,
+        defaultOrder: 'asc',
+        order: state.detailOrder,
+        supportsOrder: true,
+        supportsFulltext: true,
+        fulltext: state.fulltext,
+        supportsStarred: true,
+        starred: starFilter.isActive(),
+      };
+    }
+    const totalNotes = state.allDates.reduce((s, d) => s + Number(d.count || 0), 0);
+    return {
+      title: formatPageTitle('日期'),
+      subtitle: state.allDates.length
+        ? `共 ${state.allDates.length} 天、${totalNotes} 段思考`
+        : '按日期时间线回望每一天的思考碎片',
+      path: '/nian/dates',
+      defaultOrder: 'desc',
+      order: state.listOrder,
+      supportsOrder: true,
+    };
+  },
+});
+
+function syncDatesUrlQuery() {
+  if (state.currentDate) {
+    syncPageUrlQuery({
+      defaultOrder: 'asc',
+      order: state.detailOrder,
+      fulltext: state.fulltext,
+      starred: starFilter.isActive(),
+      noteId: state.featuredNoteId,
+    });
+  } else {
+    syncPageUrlQuery({
+      defaultOrder: 'desc',
+      order: state.listOrder,
+    });
+  }
+}
 
 let tagsLoadPromise = null;
 function ensureAllTagsLoaded() {
@@ -640,7 +708,9 @@ async function toggleIndexOrder() {
     await fetchAllDates(next);
     if (!state.currentDate) {
       syncOrderToggle();
+      syncDatesUrlQuery();
       renderDatesIndexMarkup();
+      updateDatesIndexShareMeta();
     }
   } catch {
     showToast('切换排序失败，请重试');
@@ -738,25 +808,31 @@ function renderDatesIndexMarkup() {
 
   bindDateLinks(appEl);
   ambientHeader.start(appEl);
+  share.syncButton();
 }
 
 let datesRouteReqSeq = 0;
 
 function updateDatesIndexShareMeta() {
   const totalNotes = state.allDates.reduce((s, d) => s + Number(d.count || 0), 0);
+  const q = buildPageQueryString({ defaultOrder: 'desc', order: state.listOrder });
   updateShareMeta({
     title: formatPageTitle('日期'),
     description: state.allDates.length
       ? `共 ${state.allDates.length} 天、${totalNotes} 段思考 · 按日期聚合阅读 · ${SITE_NAME}`
       : `按日期时间线回望每一天的思考碎片 · ${SITE_NAME}`,
-    url: `${window.location.origin}/nian/dates`,
+    url: `${window.location.origin}/nian/dates${q}`,
   });
 }
 
 async function renderDatesIndex({ forceRefresh = false, silent = false } = {}) {
   resetFooterPreviews();
   const reqSeq = ++datesRouteReqSeq;
+  const qp = readPageQueryParams({ defaultOrder: 'desc' });
   state.currentDate = null;
+  state.listOrder = qp.order;
+  state.fulltext = false;
+  state.featuredNoteId = null;
   state.selectedDate = null;
   state.selectedDayNotes = [];
   state.selectedDayLoading = false;
@@ -773,10 +849,12 @@ async function renderDatesIndex({ forceRefresh = false, silent = false } = {}) {
   primaryNavLinkEl.onclick = null;
   syncOrderToggle();
   starFilter.setVisible(false);
+  share.syncButton();
   shellEl?.classList.remove('is-grid-index');
 
   const bootstrap = !forceRefresh ? consumeBootstrapData('dates-index') : null;
   if (bootstrap?.privateSite) {
+    shareTriggerEl?.classList.add('hidden');
     appEl.innerHTML = renderPrivateSiteDoorwayHtml();
     return;
   }
@@ -1028,6 +1106,7 @@ function renderDateDetailMarkup() {
       note,
       user: state.user,
       canEdit: editable,
+      canShare: canShareNote(note),
       replyHref,
       tagPillHtml,
       authorColor,
@@ -1066,6 +1145,43 @@ function renderDateDetailMarkup() {
          </div>
        </div>`;
 
+  const featuredNote = state.featuredNoteId
+    ? allNotes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
+  let featuredHtml = '';
+  if (featuredNote) {
+    const fColor = getAuthorColor(featuredNote.author?.color);
+    const fTagName = (featuredNote.tags && featuredNote.tags[0]) || '';
+    const fEditable = editor.canEditNote(featuredNote);
+    const fReplyHref = state.user ? buildNoteReplyWriteHref(featuredNote, fTagName) : '';
+    const fTagPillHtml = fTagName
+      ? `<a class="entry-tag-link" href="/nian/${encodeURIComponent(fTagName)}"># ${escapeHtml(fTagName)}</a>`
+      : '';
+    const fFooterHtml = renderEntryFooterHtml({
+      note: featuredNote,
+      user: state.user,
+      canEdit: fEditable,
+      canStar: fEditable,
+      showEdit: false,
+      canShare: canShareNote(featuredNote),
+      replyHref: fReplyHref,
+      tagPillHtml: fTagPillHtml,
+      authorColor: fColor,
+      authorName: featuredNote.author?.name || '',
+      authorHref: featuredNote.author?.id
+        ? `/nian/authors/${encodeURIComponent(featuredNote.author.id)}`
+        : '/nian/authors',
+      showAuthorName: true,
+      timeText: formatTimeHm(featuredNote.createdAt),
+    });
+    featuredHtml = renderFeaturedNoteCardHtml({
+      note: featuredNote,
+      footerHtml: fFooterHtml,
+      quoteLinksHtml: renderNoteQuoteLinksHtml(featuredNote),
+      hasInList: notes.some((n) => Number(n.id) === Number(featuredNote.id)),
+    });
+  }
+
   appEl.innerHTML = `
     <header class="essay-header">
       <div class="essay-title-row">
@@ -1074,6 +1190,7 @@ function renderDateDetailMarkup() {
       <p class="essay-subtitle">${notes.length} 段思考 · ${formatCharCount(totalChars)}</p>
       ${starFilterStripHtml}
     </header>
+    ${featuredHtml}
     <section class="essay-stream">
       ${streamHtml}
     </section>
@@ -1083,9 +1200,21 @@ function renderDateDetailMarkup() {
   for (const btn of appEl.querySelectorAll('[data-clear-star-filter]')) {
     btn.addEventListener('click', () => {
       starFilter.reset();
+      syncDatesUrlQuery();
       renderDateDetailMarkup();
+      updateDateDetailShareMeta(dateKey, dots);
     });
   }
+
+  bindFeaturedNoteCard(appEl, {
+    onDismiss: () => {
+      state.featuredNoteId = null;
+      syncDatesUrlQuery();
+      renderDateDetailMarkup();
+      updateDateDetailShareMeta(dateKey, dots);
+    },
+  });
+  share.syncButton();
 
   editor.hydrateActiveEditor();
   editor.bindEditButtons();
@@ -1097,7 +1226,7 @@ function renderDateDetailMarkup() {
         const asc = state.detailOrder === 'desc' ? [...state.notes].reverse() : [...state.notes];
         state.dayNotesCache.set(state.currentDate, asc);
       }
-      if (kind === 'star' && starFilter.isActive()) {
+      if ((kind === 'star' && starFilter.isActive()) || state.featuredNoteId) {
         renderDateDetailMarkup();
       }
     },
@@ -1109,42 +1238,59 @@ function renderDateDetailMarkup() {
 
   for (const btn of appEl.querySelectorAll('[data-copy-anchor]')) {
     btn.addEventListener('click', async () => {
-      const id = btn.dataset.copyAnchor;
+      const id = Number(btn.dataset.copyAnchor || 0);
       if (!id || !state.currentDate) return;
-      const anchorUrl = `${window.location.origin}/nian/dates/${encodeURIComponent(state.currentDate)}${fullTextQuery()}#note-${id}`;
-      try {
-        await copyTextSilently(anchorUrl);
-        showToast('已复制该段直达链接');
-      } catch {
-        showToast('复制失败，请手动复制地址栏链接');
-      }
+      const note = state.notes.find((n) => Number(n.id) === id) || { id, tags: [] };
+      await copyCanonicalNoteLink(note, {
+        fallbackPath: `/nian/dates/${encodeURIComponent(state.currentDate)}`,
+        showToast,
+      });
     });
   }
 }
 
 function updateDateDetailShareMeta(dateKey, dots) {
+  const featured = state.featuredNoteId
+    ? state.notes.find((n) => Number(n.id) === Number(state.featuredNoteId))
+    : null;
   const latest = state.notes.length
     ? state.detailOrder === 'desc'
       ? state.notes[0]
       : state.notes[state.notes.length - 1]
     : null;
-  const snippet = latest ? toPlainCaption(latest.content, 58) : '';
+  const focusNote = featured || latest;
+  const snippet = focusNote ? toPlainCaption(focusNote.content, 58) : '';
+  const q = buildPageQueryString({
+    defaultOrder: 'asc',
+    order: state.detailOrder,
+    fulltext: state.fulltext,
+    starred: starFilter.isActive(),
+    noteId: state.featuredNoteId,
+  });
   updateShareMeta({
-    title: formatPageTitle(dots),
-    description: snippet
-      ? `${state.notes.length} 段思考 · ${snippet}`
-      : `${dots} 收录 ${state.notes.length} 段思考 · ${SITE_NAME}`,
-    url: `${window.location.origin}/nian/dates/${encodeURIComponent(dateKey)}${fullTextQuery()}`,
+    title: featured && snippet
+      ? `「${toPlainCaption(featured.content, 26)}」· ${formatPageTitle(dots)}`
+      : formatPageTitle(dots),
+    description: featured && snippet
+      ? `${featured.author?.name ? `${featured.author.name}：` : ''}${snippet}`
+      : snippet
+        ? `${state.notes.length} 段思考 · ${snippet}`
+        : `${dots} 收录 ${state.notes.length} 段思考 · ${SITE_NAME}`,
+    url: `${window.location.origin}/nian/dates/${encodeURIComponent(dateKey)}${q}`,
   });
 }
 
 async function renderDateDetail(dateKey, { forceRefresh = false, silent = false } = {}) {
   resetFooterPreviews();
   const reqSeq = ++datesRouteReqSeq;
+  const qp = readPageQueryParams({ defaultOrder: 'asc' });
   ambientHeader.stop();
   if (state.currentDate !== dateKey || !silent) fold.reset();
   if (state.currentDate !== dateKey) state.footer = null;
   state.currentDate = dateKey;
+  state.detailOrder = qp.order;
+  state.fulltext = qp.fulltext;
+  state.featuredNoteId = qp.noteId;
   editor.resetEditState();
   const dots = formatDateDots(dateKey);
   document.title = formatPageTitle(dots);
@@ -1166,6 +1312,8 @@ async function renderDateDetail(dateKey, { forceRefresh = false, silent = false 
   syncOrderToggle();
   starFilter.reset();
   starFilter.setVisible(true);
+  starFilter.setActive(qp.starred);
+  share.syncButton();
 
   const bootstrap = !forceRefresh ? consumeBootstrapData('dates-detail') : null;
   if (bootstrap?.privateSite) {
@@ -1268,9 +1416,11 @@ orderToggleEl?.addEventListener('click', () => {
     if (state.editingNoteId) editor.resetEditState();
     state.detailOrder = state.detailOrder === 'asc' ? 'desc' : 'asc';
     syncOrderToggle();
+    syncDatesUrlQuery();
     if (state.notes.length) {
       state.notes = [...state.notes].reverse();
       renderDateDetailMarkup();
+      updateDateDetailShareMeta(state.currentDate, formatDateDots(state.currentDate));
     }
   } else {
     toggleIndexOrder();

@@ -1,6 +1,7 @@
 import { buildBootstrapViewer, resolveViewerScope } from '../_lib/auth.js';
 import { queryStarredNotes } from '../_lib/queries.js';
 import {
+  applyFeaturedNoteMeta,
   getRequestedFormat,
   stripMarkdownToPlain,
   transformHtmlWithShareMeta,
@@ -86,14 +87,24 @@ export async function renderStarsPage(request, env) {
     }
   }
 
+  const baseUrl = origin ? `${origin}/nian/stars` : '/nian/stars';
+  const shareMeta = applyFeaturedNoteMeta({
+    request,
+    notes: data?.notes,
+    baseTitle: `星标 · ${siteName}`,
+    baseDescription: description,
+    baseUrl,
+  });
+
   return transformHtmlWithShareMeta(assetResponse, {
     format: getRequestedFormat(request),
     siteName,
     siteConfig,
-    title: `星标 · ${siteName}`,
-    description,
+    title: shareMeta.title,
+    description: shareMeta.description,
     image: shareImage,
-    url: origin ? `${origin}/nian/stars` : '/nian/stars',
+    url: shareMeta.url,
+    canonicalUrl: shareMeta.canonicalUrl,
     type: 'website',
     isPrivate: Boolean(scope.authenticated),
     bootstrap,

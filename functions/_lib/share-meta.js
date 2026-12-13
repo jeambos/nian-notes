@@ -17,6 +17,56 @@ export function getRequestedFormat(request) {
   return '';
 }
 
+export function getRequestedNoteId(request) {
+  if (!request?.url) return null;
+  try {
+    const raw = (new URL(request.url).searchParams.get('note') || '').trim();
+    if (!/^\d+$/.test(raw)) return null;
+    const id = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function applyFeaturedNoteMeta({
+  request,
+  notes,
+  baseTitle,
+  baseDescription,
+  baseUrl,
+} = {}) {
+  const noteId = getRequestedNoteId(request);
+  if (!noteId || !Array.isArray(notes) || !notes.length) {
+    return {
+      title: baseTitle,
+      description: baseDescription,
+      url: baseUrl,
+      canonicalUrl: baseUrl,
+    };
+  }
+  const target = notes.find((n) => Number(n?.id) === noteId);
+  if (!target || target.isPublic === false) {
+    return {
+      title: baseTitle,
+      description: baseDescription,
+      url: baseUrl,
+      canonicalUrl: baseUrl,
+    };
+  }
+  const plain = stripMarkdownToPlain(target.content || '');
+  const titleSnippet = truncateCaption(plain, 28);
+  const descSnippet = truncateCaption(plain, 72);
+  const authorPrefix = target.author?.name ? `${target.author.name}：` : '';
+  const url = baseUrl.includes('?') ? `${baseUrl}&note=${noteId}` : `${baseUrl}?note=${noteId}`;
+  return {
+    title: titleSnippet ? `「${titleSnippet}」· ${baseTitle}` : baseTitle,
+    description: descSnippet ? `${authorPrefix}${descSnippet}` : baseDescription,
+    url,
+    canonicalUrl: baseUrl,
+  };
+}
+
 export const SITE_ORIGIN = getSiteOrigin();
 export const DEFAULT_SHARE_IMAGE = getDefaultShareImage();
 
@@ -99,6 +149,7 @@ export function transformHtmlWithShareMeta(response, meta) {
   const description = String(meta?.description || siteCfg?.description || getSiteDescription());
   const image = String(meta?.image || DEFAULT_SHARE_IMAGE);
   const url = String(meta?.url || (SITE_ORIGIN ? `${SITE_ORIGIN}/nian` : '/nian'));
+  const canonicalUrl = String(meta?.canonicalUrl || url);
   const type = String(meta?.type || 'website');
 
   const reqFormat = String(meta?.format || '').toLowerCase();
@@ -151,10 +202,10 @@ export function transformHtmlWithShareMeta(response, meta) {
     `<meta name="twitter:image" content="${escapeAttr(image)}" />`,
   ];
 
-  if (/^https?:\/\//i.test(url)) {
-    metaTagsList.push(`<link rel="canonical" href="${escapeAttr(url)}" />`);
+  if (/^https?:\/\//i.test(canonicalUrl)) {
+    metaTagsList.push(`<link rel="canonical" href="${escapeAttr(canonicalUrl)}" />`);
     if (meta?.bootstrap && !meta.bootstrap.privateSite && meta.bootstrap.kind !== 'bookmarks-index') {
-      const txtHref = url.includes('?') ? `${url}&format=txt` : `${url}.txt`;
+      const txtHref = canonicalUrl.includes('?') ? `${canonicalUrl}&format=txt` : `${canonicalUrl}.txt`;
       metaTagsList.push(`<link rel="alternate" type="text/plain" href="${escapeAttr(txtHref)}" />`);
     }
   }

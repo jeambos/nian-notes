@@ -114,3 +114,91 @@ test('scheduled digest uses the site name, origin and brand from the live config
   assert.match(mail.html, /Live Station/);
   assert.ok(mail.text.includes('https://live.example.test/nian'));
 });
+
+test('share URL params, canonical topic links, featured card, and ?note share meta respect publicity', async () => {
+  const { applyFeaturedNoteMeta } = await import('../functions/_lib/share-meta.js');
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.window = {
+      location: { origin: 'https://example.test', pathname: '/nian/authors/u1', search: '' },
+      addEventListener: () => {},
+    };
+    globalThis.document = { getElementById: () => null };
+    const shared = await import('../assets/garden/reading-shared.js');
+
+    // Default asc page (topic/date detail): omits default asc, encodes desc=1
+    assert.equal(shared.buildPageQueryString({ defaultOrder: 'asc', order: 'asc' }), '');
+    assert.equal(shared.buildPageQueryString({ defaultOrder: 'asc', order: 'desc', fulltext: true, starred: true }), '?desc=1&fulltext&starred=1');
+    // Default desc page (author/stars/dates index): omits default desc, encodes asc=1
+    assert.equal(shared.buildPageQueryString({ defaultOrder: 'desc', order: 'desc' }), '');
+    assert.equal(shared.buildPageQueryString({ defaultOrder: 'desc', order: 'asc', tag: '复盘' }), '?asc=1&tag=%E5%A4%8D%E7%9B%98');
+
+    // Parsing supports both bare flags and =1
+    const parsedAscDefault = shared.readPageQueryParams({ defaultOrder: 'asc' }, '?desc=1&fulltext=1&starred&note=42');
+    assert.deepEqual(parsedAscDefault, { fulltext: true, order: 'desc', starred: true, tag: '', view: '', noteId: 42 });
+    const parsedDescDefault = shared.readPageQueryParams({ defaultOrder: 'desc' }, '?asc=1&tag=%E5%A4%8D%E7%9B%98&view=list');
+    assert.deepEqual(parsedDescDefault, { fulltext: false, order: 'asc', starred: false, tag: '复盘', view: 'list', noteId: null });
+
+    // Canonical single-note URL always points to its topic page with ?note=<id>
+    const fromAuthor = shared.buildCanonicalNoteShareUrl(
+      { id: 99, tags: ['复盘'] },
+      { fallbackPath: '/nian/authors/u1', origin: 'https://example.test' }
+    );
+    assert.equal(fromAuthor.url, 'https://example.test/nian/%E5%A4%8D%E7%9B%98?note=99');
+    assert.equal(fromAuthor.isRedirectedToTopic, true);
+
+    const fromSameTopic = shared.buildCanonicalNoteShareUrl(
+      { id: 99, tags: ['复盘'] },
+      { fallbackPath: '/nian/%E5%A4%8D%E7%9B%98', origin: 'https://example.test' }
+    );
+    assert.equal(fromSameTopic.url, 'https://example.test/nian/%E5%A4%8D%E7%9B%98?note=99');
+    assert.equal(fromSameTopic.isRedirectedToTopic, false);
+
+    // Private notes / private tags cannot be shared
+    assert.equal(shared.canShareNote({ id: 1, isPublic: true }), true);
+    assert.equal(shared.canShareNote({ id: 1, isPublic: false }), false);
+    assert.equal(shared.canShareNote({ id: 1, isPublic: true }, { tagIsPublic: false }), false);
+
+    // Featured card uses distinct attribute (never duplicates #note-id or fold data-note-id)
+    const cardHtml = shared.renderFeaturedNoteCardHtml({
+      note: { id: 99, content: '第一段\n\n第二段' },
+      hasInList: true,
+    });
+    assert.match(cardHtml, /data-featured-note-card="99"/);
+    assert.match(cardHtml, /data-featured-note-id="99"/);
+    assert.doesNotMatch(cardHtml, /id="note-99"/);
+    assert.doesNotMatch(cardHtml, /data-note-id="99"/);
+    assert.match(cardHtml, /当前查看/);
+    assert.match(cardHtml, /定位到原文/);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+
+  // Server-side ?note=<id> share metadata rewrites public note and suppresses private note
+  const publicMeta = applyFeaturedNoteMeta({
+    request: new Request('https://example.test/nian/%E5%A4%8D%E7%9B%98?note=7'),
+    notes: [{ id: 7, isPublic: true, content: '这是一条**重要**的公开思考', author: { name: '小狗' } }],
+    baseTitle: '复盘 · 念',
+    baseDescription: '默认描述',
+    baseUrl: 'https://example.test/nian/%E5%A4%8D%E7%9B%98',
+  });
+  assert.match(publicMeta.title, /这是一条重要的公开思考/);
+  assert.match(publicMeta.description, /小狗：这是一条重要的公开思考/);
+  assert.equal(publicMeta.url, 'https://example.test/nian/%E5%A4%8D%E7%9B%98?note=7');
+  assert.equal(publicMeta.canonicalUrl, 'https://example.test/nian/%E5%A4%8D%E7%9B%98');
+
+  const privateMeta = applyFeaturedNoteMeta({
+    request: new Request('https://example.test/nian/%E7%A7%81%E5%AF%86?note=8'),
+    notes: [{ id: 8, isPublic: false, content: '不可泄露的私密日记', author: { name: '小狗' } }],
+    baseTitle: '私密 · 念',
+    baseDescription: '默认描述',
+    baseUrl: 'https://example.test/nian/%E7%A7%81%E5%AF%86',
+  });
+  assert.equal(privateMeta.title, '私密 · 念');
+  assert.equal(privateMeta.description, '默认描述');
+  assert.equal(privateMeta.url, 'https://example.test/nian/%E7%A7%81%E5%AF%86');
+});

@@ -1,6 +1,7 @@
 import { buildBootstrapViewer, resolveViewerScope } from '../_lib/auth.js';
 import { parseDateKey, queryAllDates, queryDateDetail } from '../_lib/queries.js';
 import {
+  applyFeaturedNoteMeta,
   getRequestedFormat,
   stripMarkdownToPlain,
   transformHtmlWithShareMeta,
@@ -187,14 +188,26 @@ export async function onRequestGet(context) {
   }
 
   const displayDate = parsed ? dateKey.replace(/-/g, '.') : dateKey;
+  const baseUrl = origin
+    ? `${origin}/nian/dates/${encodeURIComponent(dateKey)}`
+    : `/nian/dates/${encodeURIComponent(dateKey)}`;
+  const shareMeta = applyFeaturedNoteMeta({
+    request,
+    notes: detail?.notes,
+    baseTitle: `${displayDate} · ${siteName}`,
+    baseDescription: description,
+    baseUrl,
+  });
+
   return transformHtmlWithShareMeta(assetResponse, {
     format: getRequestedFormat(request),
     siteName,
     siteConfig,
-    title: `${displayDate} · ${siteName}`,
-    description,
+    title: shareMeta.title,
+    description: shareMeta.description,
     image: shareImage,
-    url: origin ? `${origin}/nian/dates/${encodeURIComponent(dateKey)}` : `/nian/dates/${encodeURIComponent(dateKey)}`,
+    url: shareMeta.url,
+    canonicalUrl: shareMeta.canonicalUrl,
     type: 'article',
     status: notFound ? 404 : undefined,
     isPrivate: Boolean(scope.authenticated),
