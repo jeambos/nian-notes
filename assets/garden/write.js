@@ -35,7 +35,7 @@ import {
 } from './wechat.js';
 
 // Topbar
-const APP_VERSION = '2.13.1';
+const APP_VERSION = '2.14.0';
 const ACCIDENTAL_CLEAR_THRESHOLD = 12; // Non-whitespace chars cleared in one shot
 const UNDO_GRACE_MAX_CHARS = 5; // Keep undo available while typing up to 5 new chars; clear on 6th
 const topbarHomeLink = document.getElementById('topbar-home-link');
@@ -2160,7 +2160,9 @@ function updateActiveFormatButtons() {
     for (const btn of fmtButtons) btn.classList.remove('is-active');
     return;
   }
-  const active = findEnclosingMarkdownSpans(getEditorText(), offsets.start, offsets.end);
+  const active = findEnclosingMarkdownSpans(getEditorText(), offsets.start, offsets.end, {
+    includeWholeLine: getStoredPrefs().emptyFormatMode === 'line',
+  });
   for (const btn of fmtButtons) {
     const kind = btn.dataset.fmt;
     btn.classList.toggle('is-active', Boolean(active[kind]));

@@ -1886,7 +1886,8 @@ export function createInlineEditController({
     const active = findEnclosingMarkdownSpans(
       getPlainEditableText(editorEl),
       offsets.start,
-      offsets.end
+      offsets.end,
+      { includeWholeLine: getStoredPrefs().emptyFormatMode === 'line' }
     );
     for (const btn of btns) {
       const kind = btn.dataset.editFmt;

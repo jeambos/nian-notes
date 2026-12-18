@@ -7,6 +7,8 @@ import {
   renderPresetEmojiSvg,
 } from '../assets/garden/emoji-catalog.js';
 import {
+  computeInlineMarkdownToggle,
+  findEnclosingMarkdownSpans,
   normalizeNoteContent,
   renderInlineMarkdown,
   renderNoteMarkdown,
@@ -51,6 +53,78 @@ test('markdown normalization & strict inline rendering rules', () => {
   assert.match(html, /<strong><em>粗斜体<\/em><\/strong>/);
   assert.match(html, /<span class="inline-quote">\*\*不解析\*\*<\/span>/);
   assert.doesNotMatch(renderInlineMarkdown('<script>alert(1)</script>'), /<script>/);
+});
+
+test('inline markdown toggle defaults to whole-line styling on collapsed caret and supports markers mode', () => {
+  const applyOp = (text, kind, start, end = start, opts = {}) => {
+    const op = computeInlineMarkdownToggle(text, kind, start, end, opts);
+    if (!op) return null;
+    return {
+      text: text.slice(0, op.replaceStart) + op.replacement + text.slice(op.replaceEnd),
+      start: op.nextStart,
+      end: op.nextEnd,
+    };
+  };
+
+  // Default ('line') mode: collapsed caret at end of line wraps whole line and keeps caret at line end
+  const r1 = applyOp('第一行\n今天天气真好\n第三行', 'bold', 10);
+  assert.equal(r1.text, '第一行\n**今天天气真好**\n第三行');
+  assert.equal(r1.start, 14);
+  assert.equal(r1.end, 14);
+
+  // Active button detection at end of whole-line bold span
+  const activeEnd = findEnclosingMarkdownSpans(r1.text, r1.start, r1.end, { includeWholeLine: true });
+  assert.ok(activeEnd.bold);
+  assert.equal(activeEnd.italic, null);
+  const activeMarkersMode = findEnclosingMarkdownSpans(r1.text, r1.start, r1.end, { includeWholeLine: false });
+  assert.equal(activeMarkersMode.bold, null);
+
+  // Pressing italic at end of whole-line bold upgrades to ***...***, then bold removes bold -> *...*
+  const r2 = applyOp(r1.text, 'italic', r1.start);
+  assert.equal(r2.text, '第一行\n***今天天气真好***\n第三行');
+  assert.equal(r2.start, 16);
+  const r3 = applyOp(r2.text, 'bold', r2.start);
+  assert.equal(r3.text, '第一行\n*今天天气真好*\n第三行');
+  assert.equal(r3.start, 12);
+  const r4 = applyOp(r3.text, 'italic', r3.start);
+  assert.equal(r4.text, '第一行\n今天天气真好\n第三行');
+  assert.equal(r4.start, 10);
+
+  // Whole-line quote toggle and nested backtick sanitization
+  const q1 = applyOp('今天`引文`真好', 'quote', 8);
+  assert.equal(q1.text, '`今天引文真好`');
+  const q2 = applyOp(q1.text, 'quote', q1.start);
+  assert.equal(q2.text, '今天引文真好');
+
+  // Whole-line bold preserves inline quote and strips conflicting inner star markers
+  const bQuote = applyOp('今天`引文`真好', 'bold', 8);
+  assert.equal(bQuote.text, '**今天`引文`真好**');
+  const bNested = applyOp('这是**重点**词', 'bold', 9);
+  assert.equal(bNested.text, '**这是重点词**');
+
+  // Caret inside existing partial span toggles only that span
+  const partial = applyOp('这是**重点**词', 'bold', 5);
+  assert.equal(partial.text, '这是重点词');
+  assert.equal(partial.start, 3);
+
+  // Blank / whitespace-only line is a clean no-op in whole-line mode (no bare **** inserted)
+  assert.equal(applyOp('', 'bold', 0), null);
+  assert.equal(applyOp('第一行\n   \n第三行', 'italic', 5), null);
+  assert.equal(applyOp('第一行\n\n第三行', 'quote', 4), null);
+
+  // Selected text styles only the selection in both modes
+  const sel = applyOp('今天天气真好', 'bold', 2, 4, { emptySelectionMode: 'line' });
+  assert.equal(sel.text, '今天**天气**真好');
+  assert.equal(sel.start, 4);
+  assert.equal(sel.end, 6);
+
+  // 'markers' mode restores inserting empty markers at caret
+  const m1 = applyOp('今天天气真好', 'bold', 6, 6, { emptySelectionMode: 'markers' });
+  assert.equal(m1.text, '今天天气真好****');
+  assert.equal(m1.start, 8);
+  const m2 = applyOp('', 'quote', 0, 0, { emptySelectionMode: 'markers' });
+  assert.equal(m2.text, '``');
+  assert.equal(m2.start, 1);
 });
 
 test('site-config normalization works for both active site config and generic example config', () => {

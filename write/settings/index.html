@@ -225,6 +225,34 @@
                   <span class="toggle-track"></span>
                 </label>
               </div>
+
+              <div class="pref-toggle-row action-row-divider pref-choice-row">
+                <div class="pref-toggle-info">
+                  <div class="pref-toggle-name">未选字时按样式按钮</div>
+                  <div class="pref-toggle-desc">未选中文字时，按下粗体 / 斜体 / 引文的响应方式</div>
+                </div>
+                <div
+                  id="pref-empty-format-mode"
+                  class="pref-segmented"
+                  role="radiogroup"
+                  aria-label="未选字时按样式按钮的响应方式"
+                >
+                  <button
+                    type="button"
+                    class="pref-segmented-btn is-active"
+                    role="radio"
+                    aria-checked="true"
+                    data-empty-format-mode="line"
+                  >整行加样式</button>
+                  <button
+                    type="button"
+                    class="pref-segmented-btn"
+                    role="radio"
+                    aria-checked="false"
+                    data-empty-format-mode="markers"
+                  >插入符号</button>
+                </div>
+              </div>
             </div>
           </section>
 

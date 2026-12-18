@@ -253,9 +253,10 @@ export function getStoredPrefs() {
       size: SIZE_ORDER.includes(parsed.size) ? parsed.size : 'md',
       indent: parsed.indent !== false, // Default ON: 2-CJK-char first-line indent
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      emptyFormatMode: parsed.emptyFormatMode === 'markers' ? 'markers' : 'line',
     };
   } catch {
-    return { font: 'serif', size: 'md', indent: true, theme: 'light' };
+    return { font: 'serif', size: 'md', indent: true, theme: 'light', emptyFormatMode: 'line' };
   }
 }
 
@@ -718,16 +719,54 @@ export function replacePlainEditableRange(
   return getPlainEditableText(el);
 }
 
+function getLineContentBounds(text, pos) {
+  const safePos = Math.max(0, Math.min(pos, text.length));
+  const lineStart = safePos === 0 ? 0 : text.lastIndexOf('\n', safePos - 1) + 1;
+  const nextNl = text.indexOf('\n', safePos);
+  const lineEnd = nextNl === -1 ? text.length : nextNl;
+  const line = text.slice(lineStart, lineEnd);
+  const leadWs = line.match(/^\s*/)[0].length;
+  const trailWs = line.match(/\s*$/)[0].length;
+  const contentStart = lineStart + leadWs;
+  const contentEnd = Math.max(contentStart, lineEnd - trailWs);
+  return {
+    lineStart,
+    lineEnd,
+    contentStart,
+    contentEnd,
+    content: text.slice(contentStart, contentEnd),
+  };
+}
+
+function stripUnquotedStarMarkers(str) {
+  const quotes = [];
+  let out = str.replace(/`([^`\n]+?)`/g, (match) => {
+    const idx = quotes.length;
+    quotes.push(match);
+    return `\u0000Q${idx}\u0000`;
+  });
+  out = out.replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1');
+  out = out.replace(/\*\*([^*\n]+?)\*\*/g, '$1');
+  out = out.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2');
+  return out.replace(/\u0000Q(\d+)\u0000/g, (_, idx) => quotes[Number(idx)] || '');
+}
+
+function stripBacktickMarkers(str) {
+  return str.replace(/`([^`\n]+?)`/g, '$1');
+}
+
 /**
  * Inspects the current line at [start, end] to detect whether the caret/selection
  * sits inside an inline Markdown syntax span (`...`, ***...***, **...**, or *...*).
+ * When `includeWholeLine` is true and the selection is collapsed at the start/end of
+ * a whole-line styled span, reports that whole-line span as active too.
  */
-export function findEnclosingMarkdownSpans(text, start, end) {
+export function findEnclosingMarkdownSpans(text, start, end, { includeWholeLine = false } = {}) {
   const result = { bold: null, italic: null, quote: null };
   if (typeof text !== 'string' || !text.length) return result;
   if (start > end) [start, end] = [end, start];
 
-  const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
   const nextNl = text.indexOf('\n', start);
   const lineEnd = nextNl === -1 ? text.length : nextNl;
   if (end > lineEnd) return result;
@@ -805,32 +844,46 @@ export function findEnclosingMarkdownSpans(text, start, end) {
     }
   }
 
+  if (includeWholeLine && start === end) {
+    const lb = getLineContentBounds(text, start);
+    if (lb.content.length > 0 && (start <= lb.contentStart || start >= lb.contentEnd)) {
+      const whole = findEnclosingMarkdownSpans(text, lb.contentStart, lb.contentEnd);
+      for (const k of ['bold', 'italic', 'quote']) {
+        if (
+          !result[k] &&
+          whole[k] &&
+          whole[k].start === lb.contentStart &&
+          whole[k].end === lb.contentEnd
+        ) {
+          result[k] = whole[k];
+        }
+      }
+    }
+  }
+
   return result;
 }
 
 /**
- * Toggles **bold**, *italic*, or `quote` inside a plaintext contenteditable element.
- * Supports clean 2-bit stacking/unwrapping between plain, *italic*, **bold**, and
- * ***bold italic*** (e.g. Ctrl+I on **bold** upgrades to ***bold italic***), while
- * preserving the native browser Undo stack.
+ * Pure computation for toggling **bold**, *italic*, or `quote` at [start, end].
+ * When selection is collapsed (`start === end`) and `emptySelectionMode === 'line'`,
+ * styles or unwraps the entire current line instead of inserting bare markers.
  */
-export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null) {
+export function computeInlineMarkdownToggle(
+  value,
+  kind,
+  start,
+  end,
+  { emptySelectionMode = 'line' } = {}
+) {
   const markers = { bold: '**', italic: '*', quote: '`' };
   const mark = markers[kind];
-  if (!mark || !el) return null;
+  if (!mark || typeof value !== 'string') return null;
 
-  const value = getPlainEditableText(el);
-  const sel = window.getSelection();
-  const hasLiveSel = Boolean(
-    document.activeElement === el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)
-  );
-  const rawOffsets = hasLiveSel
-    ? getPlainEditableSelection(el)
-    : fallbackOffsets || getPlainEditableSelection(el);
-
-  const safeStart = Math.max(0, Math.min(rawOffsets.start, value.length));
-  const safeEnd = Math.max(safeStart, Math.min(rawOffsets.end, value.length));
-
+  const safeStart = Math.max(0, Math.min(start, value.length));
+  const safeEnd = Math.max(safeStart, Math.min(end, value.length));
+  const isCollapsed = safeStart === safeEnd;
+  const lineMode = emptySelectionMode !== 'markers';
   const spans = findEnclosingMarkdownSpans(value, safeStart, safeEnd);
 
   // Star-based formats (bold = 2, italic = 1) share `*` delimiters and form a 2-bit state:
@@ -859,19 +912,17 @@ export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null) {
         nextEnd = Math.max(nextStart, Math.min(safeEnd + delta, maxInner));
       }
 
-      const nextText = replacePlainEditableRange(
-        el,
-        starSpan.start,
-        starSpan.end,
-        nextMark + inner + nextMark,
+      return {
+        replaceStart: starSpan.start,
+        replaceEnd: starSpan.end,
+        replacement: nextMark + inner + nextMark,
         nextStart,
-        nextEnd
-      );
-      return { text: nextText, start: nextStart, end: nextEnd };
+        nextEnd,
+      };
     }
 
     // Handle collapsed caret inside balanced empty star markers: *|*, **|**, ***|***
-    if (safeStart === safeEnd) {
+    if (isCollapsed) {
       let leftStars = 0;
       while (safeStart - leftStars - 1 >= 0 && value[safeStart - leftStars - 1] === '*') {
         leftStars += 1;
@@ -884,31 +935,80 @@ export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null) {
         const nextStars = leftStars ^ bit;
         const nextMark = '*'.repeat(nextStars);
         const nextPos = safeStart - leftStars + nextStars;
-        const nextText = replacePlainEditableRange(
-          el,
-          safeStart - leftStars,
-          safeEnd + rightStars,
-          nextMark + nextMark,
-          nextPos,
-          nextPos
-        );
-        return { text: nextText, start: nextPos, end: nextPos };
+        return {
+          replaceStart: safeStart - leftStars,
+          replaceEnd: safeEnd + rightStars,
+          replacement: nextMark + nextMark,
+          nextStart: nextPos,
+          nextEnd: nextPos,
+        };
       }
+    }
+
+    // Collapsed caret in whole-line mode: toggle or wrap the entire current line
+    if (isCollapsed && lineMode) {
+      const lb = getLineContentBounds(value, safeStart);
+      if (!lb.content.length) return null;
+
+      const wholeSpans = findEnclosingMarkdownSpans(value, lb.contentStart, lb.contentEnd);
+      const wholeStar = wholeSpans.bold || wholeSpans.italic;
+      if (wholeStar && wholeStar.start === lb.contentStart && wholeStar.end === lb.contentEnd) {
+        const curStars =
+          wholeStar.kind === 'bolditalic' ? 3 : wholeStar.kind === 'bold' ? 2 : 1;
+        const nextStars = curStars ^ bit;
+        const inner = value.slice(lb.contentStart + curStars, lb.contentEnd - curStars);
+        const nextMark = '*'.repeat(nextStars);
+        const replacement = nextMark + inner + nextMark;
+        let nextPos;
+        if (safeStart <= lb.contentStart) {
+          nextPos = lb.contentStart;
+        } else if (safeStart >= lb.contentEnd) {
+          nextPos = lb.contentStart + replacement.length;
+        } else {
+          const minInner = lb.contentStart + nextStars;
+          const maxInner = minInner + inner.length;
+          nextPos = Math.max(minInner, Math.min(safeStart + (nextStars - curStars), maxInner));
+        }
+        return {
+          replaceStart: lb.contentStart,
+          replaceEnd: lb.contentEnd,
+          replacement,
+          nextStart: nextPos,
+          nextEnd: nextPos,
+        };
+      }
+
+      const cleaned = stripUnquotedStarMarkers(lb.content);
+      const replacement = mark + cleaned + mark;
+      let nextPos;
+      if (safeStart <= lb.contentStart) {
+        nextPos = lb.contentStart;
+      } else if (safeStart >= lb.contentEnd) {
+        nextPos = lb.contentStart + replacement.length;
+      } else {
+        const relOffset = Math.min(safeStart - lb.contentStart, cleaned.length);
+        nextPos = lb.contentStart + mark.length + relOffset;
+      }
+      return {
+        replaceStart: lb.contentStart,
+        replaceEnd: lb.contentEnd,
+        replacement,
+        nextStart: nextPos,
+        nextEnd: nextPos,
+      };
     }
 
     const selected = value.slice(safeStart, safeEnd);
     const len = mark.length;
     const nextStart = safeStart + len;
     const nextEnd = selected.length > 0 ? safeEnd + len : safeStart + len;
-    const nextText = replacePlainEditableRange(
-      el,
-      safeStart,
-      safeEnd,
-      mark + selected + mark,
+    return {
+      replaceStart: safeStart,
+      replaceEnd: safeEnd,
+      replacement: mark + selected + mark,
       nextStart,
-      nextEnd
-    );
-    return { text: nextText, start: nextStart, end: nextEnd };
+      nextEnd,
+    };
   }
 
   // Inline quote (`...`): unwrap if caret/selection sits inside an enclosing quote span
@@ -920,16 +1020,13 @@ export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null) {
     const maxPos = enclosing.start + inner.length;
     const nextStart = Math.max(minPos, Math.min(safeStart - removeLen, maxPos));
     const nextEnd = Math.max(nextStart, Math.min(safeEnd - removeLen, maxPos));
-
-    const nextText = replacePlainEditableRange(
-      el,
-      enclosing.start,
-      enclosing.end,
-      inner,
+    return {
+      replaceStart: enclosing.start,
+      replaceEnd: enclosing.end,
+      replacement: inner,
       nextStart,
-      nextEnd
-    );
-    return { text: nextText, start: nextStart, end: nextEnd };
+      nextEnd,
+    };
   }
 
   const selected = value.slice(safeStart, safeEnd);
@@ -940,30 +1037,107 @@ export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null) {
     value.slice(safeStart - len, safeStart) === mark &&
     value.slice(safeEnd, safeEnd + len) === mark
   ) {
-    const nextStart = safeStart - len;
-    const nextEnd = safeEnd - len;
-    const nextText = replacePlainEditableRange(
-      el,
-      safeStart - len,
-      safeEnd + len,
-      selected,
-      nextStart,
-      nextEnd
-    );
-    return { text: nextText, start: nextStart, end: nextEnd };
+    return {
+      replaceStart: safeStart - len,
+      replaceEnd: safeEnd + len,
+      replacement: selected,
+      nextStart: safeStart - len,
+      nextEnd: safeEnd - len,
+    };
+  }
+
+  // Collapsed caret in whole-line mode: toggle or wrap the entire current line
+  if (isCollapsed && lineMode) {
+    const lb = getLineContentBounds(value, safeStart);
+    if (!lb.content.length) return null;
+
+    const wholeQuote = findEnclosingMarkdownSpans(value, lb.contentStart, lb.contentEnd).quote;
+    if (wholeQuote && wholeQuote.start === lb.contentStart && wholeQuote.end === lb.contentEnd) {
+      const inner = value.slice(lb.contentStart + len, lb.contentEnd - len);
+      let nextPos;
+      if (safeStart <= lb.contentStart) {
+        nextPos = lb.contentStart;
+      } else if (safeStart >= lb.contentEnd) {
+        nextPos = lb.contentStart + inner.length;
+      } else {
+        nextPos = Math.max(lb.contentStart, Math.min(safeStart - len, lb.contentStart + inner.length));
+      }
+      return {
+        replaceStart: lb.contentStart,
+        replaceEnd: lb.contentEnd,
+        replacement: inner,
+        nextStart: nextPos,
+        nextEnd: nextPos,
+      };
+    }
+
+    const cleaned = stripBacktickMarkers(lb.content);
+    const replacement = mark + cleaned + mark;
+    let nextPos;
+    if (safeStart <= lb.contentStart) {
+      nextPos = lb.contentStart;
+    } else if (safeStart >= lb.contentEnd) {
+      nextPos = lb.contentStart + replacement.length;
+    } else {
+      const relOffset = Math.min(safeStart - lb.contentStart, cleaned.length);
+      nextPos = lb.contentStart + len + relOffset;
+    }
+    return {
+      replaceStart: lb.contentStart,
+      replaceEnd: lb.contentEnd,
+      replacement,
+      nextStart: nextPos,
+      nextEnd: nextPos,
+    };
   }
 
   const nextStart = safeStart + len;
   const nextEnd = selected.length > 0 ? safeEnd + len : safeStart + len;
+  return {
+    replaceStart: safeStart,
+    replaceEnd: safeEnd,
+    replacement: mark + selected + mark,
+    nextStart,
+    nextEnd,
+  };
+}
+
+/**
+ * Toggles **bold**, *italic*, or `quote` inside a plaintext contenteditable element.
+ * Supports clean 2-bit stacking/unwrapping between plain, *italic*, **bold**, and
+ * ***bold italic*** (e.g. Ctrl+I on **bold** upgrades to ***bold italic***), while
+ * preserving the native browser Undo stack.
+ */
+export function toggleInlineMarkdownFormat(el, kind, fallbackOffsets = null, options = {}) {
+  if (!el) return null;
+
+  const value = getPlainEditableText(el);
+  const sel = window.getSelection();
+  const hasLiveSel = Boolean(
+    document.activeElement === el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)
+  );
+  const rawOffsets = hasLiveSel
+    ? getPlainEditableSelection(el)
+    : fallbackOffsets || getPlainEditableSelection(el);
+
+  const emptySelectionMode = options?.emptySelectionMode || getStoredPrefs().emptyFormatMode;
+  const op = computeInlineMarkdownToggle(value, kind, rawOffsets.start, rawOffsets.end, {
+    emptySelectionMode,
+  });
+  if (!op) {
+    el.focus();
+    return null;
+  }
+
   const nextText = replacePlainEditableRange(
     el,
-    safeStart,
-    safeEnd,
-    mark + selected + mark,
-    nextStart,
-    nextEnd
+    op.replaceStart,
+    op.replaceEnd,
+    op.replacement,
+    op.nextStart,
+    op.nextEnd
   );
-  return { text: nextText, start: nextStart, end: nextEnd };
+  return { text: nextText, start: op.nextStart, end: op.nextEnd };
 }
 
 /**

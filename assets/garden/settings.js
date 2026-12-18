@@ -49,6 +49,7 @@ const sigPreviewTime = document.getElementById('sig-preview-time');
 const previewThemeToggle = document.getElementById('preview-theme-toggle');
 const prefIsolationToggle = document.getElementById('pref-isolation-toggle');
 const prefIndentToggle = document.getElementById('pref-indent-toggle');
+const prefEmptyFormatGroup = document.getElementById('pref-empty-format-mode');
 
 const pwDrawerToggle = document.getElementById('pw-drawer-toggle');
 const pwDrawer = document.getElementById('pw-drawer');
@@ -1416,6 +1417,30 @@ async function init() {
       applyFontPrefs(next);
       showToast(next.indent ? '已开启段落首行缩进' : '已关闭段落首行缩进');
     });
+  }
+
+  if (prefEmptyFormatGroup) {
+    const modeButtons = Array.from(prefEmptyFormatGroup.querySelectorAll('[data-empty-format-mode]'));
+    const syncEmptyFormatButtons = (activeMode) => {
+      const resolved = activeMode === 'markers' ? 'markers' : 'line';
+      for (const btn of modeButtons) {
+        const isActive = btn.dataset.emptyFormatMode === resolved;
+        btn.classList.toggle('is-active', isActive);
+        btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      }
+    };
+    syncEmptyFormatButtons(prefs.emptyFormatMode);
+    for (const btn of modeButtons) {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.emptyFormatMode === 'markers' ? 'markers' : 'line';
+        const current = getStoredPrefs();
+        if (current.emptyFormatMode === mode) return;
+        const next = { ...current, emptyFormatMode: mode };
+        saveStoredPrefs(next);
+        syncEmptyFormatButtons(mode);
+        showToast(mode === 'line' ? '未选字时：给整行加样式' : '未选字时：插入样式符号');
+      });
+    }
   }
 
   if (prefIsolationToggle) {
