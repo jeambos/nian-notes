@@ -11,8 +11,11 @@ import {
   getPlainEditableText,
   getUserEmojiList,
   insertPlainEditableText,
+  isTableDelimiterLine,
   normalizeNoteContent,
+  parseNoteBlocks,
   renderInlineMarkdown,
+  renderMarkdownTableHtml,
   renderNoteMarkdown,
   renderCustomEmojis,
   renderEmojiVisualHtml,
@@ -1909,11 +1912,30 @@ export function createInlineEditController({
     if (!canEditNote(note)) return renderNoteMarkdown(note.content);
     const parts = normalizeNoteContent(note.content).split('\n\n');
     if (parts.length < 2) return renderNoteMarkdown(note.content);
-    return parts.map((part, index) =>
-      `<p class="editable-paragraph">${renderInlineMarkdown(part)}<button type="button"
+    const blocks = parseNoteBlocks(note.content);
+    const penBtn = (index) =>
+      `<button type="button"
         class="paragraph-pen" data-edit-note="${note.id}" data-paragraph="${index}"
-        aria-label="编辑第 ${index + 1} 段" title="编辑本段">${ICON_PENCIL}</button></p>`
-    ).join('');
+        aria-label="编辑第 ${index + 1} 段" title="编辑本段">${ICON_PENCIL}</button>`;
+    return blocks
+      .map((block) => {
+        if (block.type === 'heading') {
+          return `<p class="editable-paragraph"><strong>${renderInlineMarkdown(block.text)}</strong>${penBtn(block.startIndex)}</p>`;
+        }
+        if (block.type === 'list') {
+          return `<ul class="md-list">${block.items
+            .map(
+              (item) =>
+                `<li class="editable-paragraph">${renderInlineMarkdown(item.text)}${penBtn(item.lineIndex)}</li>`
+            )
+            .join('')}</ul>`;
+        }
+        if (block.type === 'table') {
+          return renderMarkdownTableHtml(block);
+        }
+        return `<p class="editable-paragraph">${renderInlineMarkdown(block.text)}${penBtn(block.startIndex)}</p>`;
+      })
+      .join('');
   }
 
   function renderInlineEditorCard(note) {
@@ -2051,11 +2073,14 @@ export function createInlineEditController({
           </div>
         </div>
     `;
-    const body = paragraphEdit
-      ? `<div class="entry-content paragraph-edit-context">${paragraphEdit.parts.map((part, index) =>
-          index === paragraphEdit.index ? editorHtml : `<p>${renderInlineMarkdown(part)}</p>`
-        ).join('')}</div>`
-      : editorHtml;
+    let body = editorHtml;
+    if (paragraphEdit) {
+      const beforeParts = paragraphEdit.parts.slice(0, paragraphEdit.index);
+      const afterParts = paragraphEdit.parts.slice(paragraphEdit.index + 1);
+      const beforeHtml = beforeParts.length ? renderNoteMarkdown(beforeParts.join('\n\n')) : '';
+      const afterHtml = afterParts.length ? renderNoteMarkdown(afterParts.join('\n\n')) : '';
+      body = `<div class="entry-content paragraph-edit-context">${beforeHtml}${editorHtml}${afterHtml}</div>`;
+    }
     return `<article class="entry-block" id="note-${note.id}" data-note-id="${note.id}">${body}</article>`;
   }
 
@@ -2664,9 +2689,16 @@ export function stripMarkdownToPlainText(rawText) {
   return String(rawText || '')
     .replace(/\r\n?/g, '\n')
     .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => Boolean(line) && !isTableDelimiterLine(line))
     .map((line) =>
       line
-        .trim()
+        .replace(/^#{1,6}[ \t]+/, '')
+        .replace(/[ \t]+#+$/, '')
+        .replace(/^-[ \t]+/, '')
+        .replace(/\\\|/g, '|')
+        .replace(/^\|+|\|+$/g, '')
+        .replace(/\|/g, ' ')
         .replace(/`([^`\n]+?)`/g, '$1')
         .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
         .replace(/\*\*([^*\n]+?)\*\*/g, '$1')

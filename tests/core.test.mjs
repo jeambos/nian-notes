@@ -10,9 +10,13 @@ import {
   computeInlineMarkdownToggle,
   findEnclosingMarkdownSpans,
   normalizeNoteContent,
+  parseNoteBlocks,
   renderInlineMarkdown,
   renderNoteMarkdown,
 } from '../assets/garden/markdown.js';
+import { renderNoteMarkdownServer } from '../functions/_lib/ssr-render.js';
+import { toFirstLineSnippet, toPreviewSnippet } from '../functions/_lib/queries.js';
+import { stripMarkdownToPlain } from '../functions/_lib/share-meta.js';
 import {
   formatSiteTemplate,
   getSiteDescription,
@@ -53,6 +57,118 @@ test('markdown normalization & strict inline rendering rules', () => {
   assert.match(html, /<strong><em>粗斜体<\/em><\/strong>/);
   assert.match(html, /<span class="inline-quote">\*\*不解析\*\*<\/span>/);
   assert.doesNotMatch(renderInlineMarkdown('<script>alert(1)</script>'), /<script>/);
+});
+
+test('markdown headings render as bold-only paragraphs across all levels without extra decoration', () => {
+  const sample = [
+    '# 一级标题',
+    '## 二级标题 ##',
+    '### *斜体*与`引文`',
+    '###### 六级标题',
+    '####### 七个井号不是标题',
+    '#无空格不是标题',
+  ].join('\n\n');
+
+  const html = renderNoteMarkdown(sample);
+  assert.equal(
+    html,
+    '<p><strong>一级标题</strong></p>' +
+      '<p><strong>二级标题</strong></p>' +
+      '<p><strong><em>斜体</em>与<span class="inline-quote">引文</span></strong></p>' +
+      '<p><strong>六级标题</strong></p>' +
+      '<p>####### 七个井号不是标题</p>' +
+      '<p>#无空格不是标题</p>'
+  );
+  assert.doesNotMatch(html, /<h[1-6]\b/i);
+  assert.equal(renderNoteMarkdownServer(sample), html);
+});
+
+test('markdown supports `-` unordered lists only and ignores `1.` ordered lists', () => {
+  const sample = [
+    '前言',
+    '- **苹果**',
+    '- *香蕉*与`橘子`',
+    '1. 有序第一条',
+    '2. 有序第二条',
+    '* 不是列表而是纯文本',
+    '+ 也不是列表',
+    '-无空格不是列表',
+    '-- 双短横不是列表',
+  ].join('\n\n');
+
+  const html = renderNoteMarkdown(sample);
+  assert.equal(
+    html,
+    '<p>前言</p>' +
+      '<ul class="md-list"><li><strong>苹果</strong></li><li><em>香蕉</em>与<span class="inline-quote">橘子</span></li></ul>' +
+      '<p>1. 有序第一条</p>' +
+      '<p>2. 有序第二条</p>' +
+      '<p>* 不是列表而是纯文本</p>' +
+      '<p>+ 也不是列表</p>' +
+      '<p>-无空格不是列表</p>' +
+      '<p>-- 双短横不是列表</p>'
+  );
+  assert.doesNotMatch(html, /<ol\b/i);
+  assert.equal(renderNoteMarkdownServer(sample), html);
+});
+
+test('markdown pipe tables render cleanly with alignment, inline syntax, escaping, and SSR parity', () => {
+  const tableMd = [
+    '| 项目 | 状态 | 备注 |',
+    '| :--- | :---: | ---: |',
+    '| **标题** | 完成 | `a | b` |',
+    '| 列表 | *进行中* | x \\| y |',
+  ].join('\n\n');
+
+  const html = renderNoteMarkdown(tableMd);
+  assert.equal(
+    html,
+    '<div class="md-table-wrap"><table class="md-table">' +
+      '<thead><tr><th style="text-align:left">项目</th><th style="text-align:center">状态</th><th style="text-align:right">备注</th></tr></thead>' +
+      '<tbody>' +
+      '<tr><td style="text-align:left"><strong>标题</strong></td><td style="text-align:center">完成</td><td style="text-align:right"><span class="inline-quote">a | b</span></td></tr>' +
+      '<tr><td style="text-align:left">列表</td><td style="text-align:center"><em>进行中</em></td><td style="text-align:right">x | y</td></tr>' +
+      '</tbody></table></div>'
+  );
+  assert.equal(renderNoteMarkdownServer(tableMd), html);
+
+  // Outer-pipeless GFM table and body row padding/truncation
+  const compact = 'A | B | C\n--- | --- | ---\n1 | 2\n3 | 4 | 5 | extra';
+  const compactHtml = renderNoteMarkdown(compact);
+  assert.equal(
+    compactHtml,
+    '<div class="md-table-wrap"><table class="md-table">' +
+      '<thead><tr><th>A</th><th>B</th><th>C</th></tr></thead>' +
+      '<tbody><tr><td>1</td><td>2</td><td></td></tr><tr><td>3</td><td>4</td><td>5</td></tr></tbody>' +
+      '</table></div>'
+  );
+  assert.equal(renderNoteMarkdownServer(compact), compactHtml);
+
+  // Mismatched column count or invalid delimiter stays plain paragraphs
+  const invalid = '| A | B |\n| --- |\n| 1 | 2 |';
+  assert.doesNotMatch(renderNoteMarkdown(invalid), /<table\b/);
+
+  // XSS inside heading, list, and table is safely escaped
+  const xss = '# <img onerror=1>\n\n- <script>x</script>\n\n| <b>h</b> | v |\n| --- | --- |\n| <svg/onload=1> | ok |';
+  const xssHtml = renderNoteMarkdown(xss);
+  assert.doesNotMatch(xssHtml, /<(script|img|svg|b)\b/i);
+  assert.equal(renderNoteMarkdownServer(xss), xssHtml);
+
+  // Mixed blocks preserve line indices for paragraph editing and strip cleanly for snippets
+  const mixed = '# 今日复盘\n\n- 第一项\n\n- 第二项\n\n| 列1 | 列2 |\n\n| --- | --- |\n\n| 值1 | 值2 |\n\n收尾';
+  const blocks = parseNoteBlocks(mixed);
+  assert.deepEqual(
+    blocks.map((b) => [b.type, b.startIndex, b.endIndex]),
+    [
+      ['heading', 0, 0],
+      ['list', 1, 2],
+      ['table', 3, 5],
+      ['paragraph', 6, 6],
+    ]
+  );
+  assert.equal(toFirstLineSnippet(mixed), '今日复盘');
+  assert.equal(toPreviewSnippet(mixed, 80), '今日复盘 第一项 第二项 列1 列2 值1 值2 收尾');
+  assert.equal(stripMarkdownToPlain(mixed), '今日复盘 第一项 第二项 列1 列2 值1 值2 收尾');
 });
 
 test('inline markdown toggle defaults to whole-line styling on collapsed caret and supports markers mode', () => {

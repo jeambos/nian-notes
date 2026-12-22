@@ -802,16 +802,85 @@ html.is-indented .notebook-editor {
   overflow: visible;
 }
 
+.tag-group-excerpts.is-merged p,
 .tag-group-excerpts.is-merged .tag-line-excerpt {
+  margin: 0;
+  font-family: var(--reading-font);
+  font-size: 15.5px;
+  line-height: 1.75;
+  color: var(--ink-primary);
   display: block;
   -webkit-line-clamp: unset;
   -webkit-box-orient: initial;
   overflow: visible;
   text-overflow: clip;
+  word-break: break-word;
 }
 
-.tag-group-excerpts.is-merged .tag-line-excerpt + .tag-line-excerpt {
+.tag-group-excerpts.is-merged > * + * {
   margin-top: 0.45em;
+}
+
+.tag-group-excerpts ul.md-list {
+  margin: 0;
+  padding-left: 1.35em;
+  list-style-type: disc;
+  font-family: var(--reading-font);
+  font-size: 15.5px;
+  line-height: 1.75;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.tag-group-excerpts ul.md-list li {
+  margin: 0.15em 0;
+}
+
+.tag-group-excerpts ul.md-list li:first-child {
+  margin-top: 0;
+}
+
+.tag-group-excerpts ul.md-list li:last-child {
+  margin-bottom: 0;
+}
+
+.tag-group-excerpts ul.md-list li::marker {
+  color: var(--ink-faint);
+}
+
+.tag-group-excerpts .md-table-wrap {
+  margin: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tag-group-excerpts .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--reading-font);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-primary);
+  text-align: left;
+}
+
+.tag-group-excerpts .md-table th,
+.tag-group-excerpts .md-table td {
+  padding: 0.36em 0.58em;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+}
+
+.tag-group-excerpts .md-table th {
+  font-weight: 600;
+  background: rgba(42, 40, 37, 0.032);
+  border-top: 1px solid var(--hairline);
+  border-bottom-color: rgba(42, 40, 37, 0.18);
+}
+
+html[data-theme="dark"] .tag-group-excerpts .md-table th {
+  background: rgba(232, 226, 214, 0.045);
+  border-bottom-color: rgba(232, 226, 214, 0.2);
 }
 
 .tag-group-excerpts.is-merged.is-clamped::after {
@@ -834,15 +903,15 @@ html[data-theme="dark"] .tag-line-card.is-tagged .tag-group-excerpts.is-merged.i
   background: linear-gradient(to bottom, rgba(34, 32, 29, 0), rgba(34, 32, 29, 0.98) 86%);
 }
 
-.tag-line-excerpt strong {
+.tag-group-excerpts strong {
   font-weight: 600;
 }
 
-.tag-line-excerpt em {
+.tag-group-excerpts em {
   font-style: italic;
 }
 
-.tag-line-excerpt .inline-quote {
+.tag-group-excerpts .inline-quote {
   font-family: inherit;
   background: var(--quote-bg);
   border-bottom: 1px solid var(--quote-underline);

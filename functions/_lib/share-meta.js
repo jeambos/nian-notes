@@ -4,7 +4,11 @@ import {
   getSiteName,
   getSiteOrigin,
 } from './site-config.js';
-import { renderBootstrapMainHtml, renderBootstrapMarkdown } from './ssr-render.js';
+import {
+  isTableDelimiterLineServer,
+  renderBootstrapMainHtml,
+  renderBootstrapMarkdown,
+} from './ssr-render.js';
 
 export function getRequestedFormat(request) {
   if (!request?.url) return '';
@@ -74,9 +78,16 @@ export function stripMarkdownToPlain(rawText) {
   return String(rawText || '')
     .replace(/\r\n?/g, '\n')
     .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => Boolean(line) && !isTableDelimiterLineServer(line))
     .map((line) =>
       line
-        .trim()
+        .replace(/^#{1,6}[ \t]+/, '')
+        .replace(/[ \t]+#+$/, '')
+        .replace(/^-[ \t]+/, '')
+        .replace(/\\\|/g, '|')
+        .replace(/^\|+|\|+$/g, '')
+        .replace(/\|/g, ' ')
         .replace(/`([^`\n]+?)`/g, '$1')
         .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
         .replace(/\*\*([^*\n]+?)\*\*/g, '$1')

@@ -52,22 +52,43 @@ function buildNoteWhereClause({ authorId = null, publicOnly = false, extra = [] 
   return conds.length ? `WHERE ${conds.join(' AND ')}` : '';
 }
 
-export function toFirstLineSnippet(rawContent, maxLen = 46) {
-  const firstLine = String(rawContent || '')
-    .replace(/\r\n?/g, '\n')
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .find(Boolean);
-  if (!firstLine) return '';
-
-  const cleaned = firstLine
+function stripLineMarkdownForSnippet(line) {
+  return String(line || '')
+    .trim()
+    .replace(/^#{1,6}[ \t]+/, '')
+    .replace(/[ \t]+#+$/, '')
+    .replace(/^-[ \t]+/, '')
+    .replace(/\\\|/g, '|')
+    .replace(/^\|+|\|+$/g, '')
+    .replace(/\|/g, ' ')
     .replace(/`([^`\n]+?)`/g, '$1')
     .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
     .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
     .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2')
     .replace(/\s+/g, ' ')
     .trim();
+}
 
+function isSnippetTableDelimiter(line) {
+  const s = String(line || '').trim();
+  if (!s || !s.includes('|')) return false;
+  const parts = s
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+  return parts.length > 0 && parts.every((c) => /^:?-{1,}:?$/.test(c));
+}
+
+export function toFirstLineSnippet(rawContent, maxLen = 46) {
+  const firstLine = String(rawContent || '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .find((l) => Boolean(l) && !isSnippetTableDelimiter(l));
+  if (!firstLine) return '';
+
+  const cleaned = stripLineMarkdownForSnippet(firstLine);
   if (!cleaned) return '';
   const chars = Array.from(cleaned);
   return chars.length > maxLen ? `${chars.slice(0, maxLen).join('')}…` : cleaned;
@@ -78,19 +99,11 @@ export function toPreviewSnippet(rawContent, maxLen = 80) {
     .replace(/\r\n?/g, '\n')
     .split(/\n+/)
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((l) => Boolean(l) && !isSnippetTableDelimiter(l));
   if (!lines.length) return '';
 
   const combined = lines
-    .map((line) =>
-      line
-        .replace(/`([^`\n]+?)`/g, '$1')
-        .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
-        .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
-        .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2')
-        .replace(/\s+/g, ' ')
-        .trim()
-    )
+    .map((line) => stripLineMarkdownForSnippet(line))
     .filter(Boolean)
     .join(' ');
 

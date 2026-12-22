@@ -15,6 +15,7 @@ import {
   getCachedRuntimeSiteConfig,
   getRuntimeSiteSettings,
 } from './site-settings.js';
+import { isTableDelimiterLineServer, parseNoteBlocksServer } from './ssr-render.js';
 
 export const DIGEST_CONFIG_KEY = 'weekly_digest_config';
 export const DEFAULT_SITE_ORIGIN = getSiteOrigin();
@@ -252,7 +253,21 @@ function toFirstLineSnippet(raw, maxLen = 44) {
     String(raw || '')
       .replace(/\r\n?/g, '\n')
       .split(/\n+/)
-      .map((l) => stripInlineMarkdown(l).replace(/\s+/g, ' ').trim())
+      .map((l) => l.trim())
+      .filter((l) => Boolean(l) && !isTableDelimiterLineServer(l))
+      .map((l) =>
+        stripInlineMarkdown(
+          l
+            .replace(/^#{1,6}[ \t]+/, '')
+            .replace(/[ \t]+#+$/, '')
+            .replace(/^-[ \t]+/, '')
+            .replace(/\\\|/g, '|')
+            .replace(/^\|+|\|+$/g, '')
+            .replace(/\|/g, ' ')
+        )
+          .replace(/\s+/g, ' ')
+          .trim()
+      )
       .find(Boolean) || '';
   const chars = Array.from(firstLine);
   return chars.length > maxLen ? `${chars.slice(0, maxLen).join('')}…` : firstLine;
@@ -288,52 +303,90 @@ function renderInlineMarkdownEmailHtml(raw) {
 
 const MAX_DIGEST_NOTE_CHARS = 260;
 
-function renderNoteContentEmail(rawContent, maxChars = MAX_DIGEST_NOTE_CHARS) {
-  const paragraphs = String(rawContent || '')
-    .replace(/\r\n?/g, '\n')
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  const plainParagraphs = paragraphs.map((p) => stripInlineMarkdown(p));
-  const totalLen = plainParagraphs.reduce((sum, p) => sum + Array.from(p).length, 0);
-
-  if (totalLen <= maxChars) {
-    const html = paragraphs
+function renderEmailBlockHtml(block, isFirst) {
+  const mt = isFirst ? '0' : '9px';
+  if (block.type === 'heading') {
+    return `<p style="margin:${mt} 0 0;padding:0;"><strong style="font-weight:600;color:#1f1d1a;">${renderInlineMarkdownEmailHtml(block.text)}</strong></p>`;
+  }
+  if (block.type === 'list') {
+    const itemsHtml = block.items
+      .map((item) => `<li style="margin:2px 0;padding:0;">${renderInlineMarkdownEmailHtml(item.text)}</li>`)
+      .join('');
+    return `<ul style="margin:${mt} 0 0;padding:0 0 0 20px;">${itemsHtml}</ul>`;
+  }
+  if (block.type === 'table') {
+    const alignCss = (idx) => (block.alignments?.[idx] ? `text-align:${block.alignments[idx]};` : 'text-align:left;');
+    const headCells = block.headers
       .map(
-        (p, idx) =>
-          `<p style="margin:${idx === 0 ? '0' : '9px 0 0'};padding:0;">${renderInlineMarkdownEmailHtml(p)}</p>`
+        (cell, idx) =>
+          `<th style="padding:6px 8px;border-top:1px solid #e4ddd2;border-bottom:1px solid #cfc6b8;background:#f5f2eb;font-weight:600;color:#1f1d1a;${alignCss(idx)}">${renderInlineMarkdownEmailHtml(cell)}</th>`
       )
       .join('');
+    const bodyRows = block.rows
+      .map(
+        (row) =>
+          `<tr>${row
+            .map(
+              (cell, idx) =>
+                `<td style="padding:6px 8px;border-bottom:1px solid #ebe5db;vertical-align:top;${alignCss(idx)}">${renderInlineMarkdownEmailHtml(cell)}</td>`
+            )
+            .join('')}</tr>`
+      )
+      .join('');
+    return `<table role="presentation" style="margin:${mt} 0 0;width:100%;border-collapse:collapse;font-size:14px;line-height:1.6;"><thead><tr>${headCells}</tr></thead>${bodyRows ? `<tbody>${bodyRows}</tbody>` : ''}</table>`;
+  }
+  return `<p style="margin:${mt} 0 0;padding:0;">${renderInlineMarkdownEmailHtml(block.text)}</p>`;
+}
+
+function blockToEmailPlain(block) {
+  if (block.type === 'heading') return stripInlineMarkdown(block.text);
+  if (block.type === 'list') {
+    return block.items.map((item) => `- ${stripInlineMarkdown(item.text)}`).join('\n');
+  }
+  if (block.type === 'table') {
+    const head = block.headers.map((c) => stripInlineMarkdown(c)).join(' | ');
+    const rows = block.rows.map((r) => r.map((c) => stripInlineMarkdown(c)).join(' | '));
+    return [head, ...rows].join('\n');
+  }
+  return stripInlineMarkdown(block.text);
+}
+
+function renderNoteContentEmail(rawContent, maxChars = MAX_DIGEST_NOTE_CHARS) {
+  const blocks = parseNoteBlocksServer(rawContent);
+  const plainBlocks = blocks.map((b) => blockToEmailPlain(b));
+  const totalLen = plainBlocks.reduce((sum, p) => sum + Array.from(p).length, 0);
+
+  if (totalLen <= maxChars) {
     return {
-      html,
-      plain: plainParagraphs.join('\n\n'),
+      html: blocks.map((b, idx) => renderEmailBlockHtml(b, idx === 0)).join(''),
+      plain: plainBlocks.join('\n\n'),
       truncated: false,
     };
   }
 
-  // Keep full inline markdown for paragraphs that fit cleanly, and cleanly trim the boundary paragraph
+  // Keep full formatting for blocks that fit cleanly, and cleanly trim the boundary block
   const htmlParts = [];
   const plainParts = [];
   let used = 0;
 
-  for (let i = 0; i < paragraphs.length; i++) {
-    const pPlain = plainParagraphs[i];
+  for (let i = 0; i < blocks.length; i++) {
+    const pPlain = plainBlocks[i];
     const pChars = Array.from(pPlain);
     const remaining = maxChars - used;
 
     if (pChars.length <= remaining) {
-      htmlParts.push(
-        `<p style="margin:${i === 0 ? '0' : '9px 0 0'};padding:0;">${renderInlineMarkdownEmailHtml(paragraphs[i])}</p>`
-      );
+      htmlParts.push(renderEmailBlockHtml(blocks[i], i === 0));
       plainParts.push(pPlain);
       used += pChars.length;
-      if (used >= maxChars && i < paragraphs.length - 1) {
-        // Attach ellipsis cleanly to the last kept paragraph
-        htmlParts[htmlParts.length - 1] = htmlParts[htmlParts.length - 1].replace(
-          /<\/p>$/,
-          '……</p>'
-        );
+      if (used >= maxChars && i < blocks.length - 1) {
+        if (/<\/p>$/.test(htmlParts[htmlParts.length - 1])) {
+          htmlParts[htmlParts.length - 1] = htmlParts[htmlParts.length - 1].replace(
+            /<\/p>$/,
+            '……</p>'
+          );
+        } else {
+          htmlParts.push(`<p style="margin:9px 0 0;padding:0;">……</p>`);
+        }
         plainParts[plainParts.length - 1] = `${plainParts[plainParts.length - 1]}……`;
         break;
       }

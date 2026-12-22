@@ -6,15 +6,18 @@ import {
 import { SITE_CONFIG, SITE_TZ_OFFSET_MS } from './site-config.js';
 
 /**
- * Strict inline-only Markdown parser for Garden notes.
+ * Minimal Markdown parser for Garden notes.
  * Intentionally supports ONLY:
  *   - `inline quote`  -> <span class="inline-quote">...</span> (uses reading font, not monospace)
  *   - ***bold italic*** -> <strong><em>...</em></strong>
  *   - **bold**        -> <strong>...</strong>
  *   - *italic*        -> <em>...</em>
- *   - blank lines -> paragraphs, single newline -> <br>
+ *   - #..###### headings -> bold-only <p><strong>...</strong></p> (no size or extra decoration)
+ *   - `- ` unordered lists -> <ul class="md-list"><li>...</li></ul> (ordered `1.` lists ignored)
+ *   - GFM pipe tables -> <div class="md-table-wrap"><table class="md-table">...</table></div>
+ *   - blank lines / newlines -> block breaks
  *
- * Headings, lists, blockquotes, and fenced code blocks are intentionally ignored.
+ * Ordered lists, blockquotes, and fenced code blocks are intentionally ignored.
  */
 
 export const EMOJI_STYLE = SITE_CONFIG.features?.emojiStyle || 'ink-wash';
@@ -178,16 +181,229 @@ export function normalizeNoteContent(rawText) {
     .join('\n\n');
 }
 
-export function renderNoteMarkdown(rawText) {
-  const paragraphs = String(rawText || '')
+function parseHeadingLine(line) {
+  const m = /^(#{1,6})[ \t]+(.+)$/.exec(line);
+  if (!m) return null;
+  let text = m[2].trim();
+  const stripped = text.replace(/[ \t]+#+$/, '').trim();
+  if (stripped) text = stripped;
+  if (!text) return null;
+  return { level: m[1].length, text };
+}
+
+function parseUnorderedListLine(line) {
+  const m = /^-[ \t]+(.+)$/.exec(line);
+  if (!m) return null;
+  const text = m[1].trim();
+  return text ? { text } : null;
+}
+
+function splitTableRow(line) {
+  const s = String(line || '').trim();
+  if (!s || !s.includes('|')) return null;
+
+  const cells = [];
+  let cur = '';
+  let hasPipe = false;
+  let inCode = false;
+  let endsWithUnescapedPipe = false;
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\' && i + 1 < s.length && s[i + 1] === '|') {
+      cur += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      if (inCode) {
+        inCode = false;
+      } else if (s.indexOf('`', i + 1) !== -1) {
+        inCode = true;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      hasPipe = true;
+      if (i === s.length - 1) endsWithUnescapedPipe = true;
+      cells.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+
+  if (!hasPipe) return null;
+  cells.push(cur);
+
+  if (cells.length && cells[0].trim() === '' && s.startsWith('|')) {
+    cells.shift();
+  }
+  if (cells.length && cells[cells.length - 1].trim() === '' && endsWithUnescapedPipe) {
+    cells.pop();
+  }
+  if (!cells.length) return null;
+  return cells.map((c) => c.trim());
+}
+
+function parseTableDelimiterRow(line, expectedCols) {
+  const cells = splitTableRow(line);
+  if (!cells || cells.length !== expectedCols) return null;
+  const alignments = [];
+  for (const cell of cells) {
+    if (!/^:?-{1,}:?$/.test(cell)) return null;
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    if (left && right) alignments.push('center');
+    else if (right) alignments.push('right');
+    else if (left) alignments.push('left');
+    else alignments.push('');
+  }
+  return alignments;
+}
+
+export function isTableDelimiterLine(line) {
+  const cells = splitTableRow(line);
+  if (!cells || !cells.length) return false;
+  return cells.every((cell) => /^:?-{1,}:?$/.test(cell));
+}
+
+export function parseNoteBlocks(rawText) {
+  const lines = String(rawText || '')
     .replace(/\r\n?/g, '\n')
     .split(/\n+/)
     .map((line) => line.trim())
     .filter(Boolean);
-  if (!paragraphs.length) return '';
+  if (!lines.length) return [];
 
-  return paragraphs
-    .map((para) => `<p>${renderInline(escapeHtml(para))}</p>`)
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    const heading = parseHeadingLine(line);
+    if (heading) {
+      blocks.push({
+        type: 'heading',
+        level: heading.level,
+        text: heading.text,
+        startIndex: i,
+        endIndex: i,
+      });
+      i += 1;
+      continue;
+    }
+
+    const listItem = parseUnorderedListLine(line);
+    if (listItem) {
+      const items = [{ text: listItem.text, lineIndex: i }];
+      let j = i + 1;
+      while (j < lines.length) {
+        const nextItem = parseUnorderedListLine(lines[j]);
+        if (!nextItem) break;
+        items.push({ text: nextItem.text, lineIndex: j });
+        j += 1;
+      }
+      blocks.push({
+        type: 'list',
+        items,
+        startIndex: i,
+        endIndex: j - 1,
+      });
+      i = j;
+      continue;
+    }
+
+    if (i + 1 < lines.length) {
+      const headerCells = splitTableRow(line);
+      if (headerCells) {
+        const alignments = parseTableDelimiterRow(lines[i + 1], headerCells.length);
+        if (alignments) {
+          const rows = [];
+          let j = i + 2;
+          while (j < lines.length) {
+            const nextLine = lines[j];
+            if (parseHeadingLine(nextLine) || parseUnorderedListLine(nextLine)) break;
+            const rowCells = splitTableRow(nextLine);
+            if (!rowCells) break;
+            if (j + 1 < lines.length && parseTableDelimiterRow(lines[j + 1], rowCells.length)) {
+              break;
+            }
+            const normalized = [];
+            for (let c = 0; c < headerCells.length; c++) {
+              normalized.push(c < rowCells.length ? rowCells[c] : '');
+            }
+            rows.push(normalized);
+            j += 1;
+          }
+          blocks.push({
+            type: 'table',
+            headers: headerCells,
+            alignments,
+            rows,
+            startIndex: i,
+            endIndex: j - 1,
+          });
+          i = j;
+          continue;
+        }
+      }
+    }
+
+    blocks.push({
+      type: 'paragraph',
+      text: line,
+      startIndex: i,
+      endIndex: i,
+    });
+    i += 1;
+  }
+
+  return blocks;
+}
+
+export function renderMarkdownTableHtml(block) {
+  const alignAttr = (idx) => {
+    const a = block.alignments?.[idx];
+    return a ? ` style="text-align:${a}"` : '';
+  };
+  const headHtml = `<thead><tr>${block.headers
+    .map((cell, idx) => `<th${alignAttr(idx)}>${renderInline(escapeHtml(cell))}</th>`)
+    .join('')}</tr></thead>`;
+  const bodyHtml = block.rows.length
+    ? `<tbody>${block.rows
+        .map(
+          (row) =>
+            `<tr>${row
+              .map((cell, idx) => `<td${alignAttr(idx)}>${renderInline(escapeHtml(cell))}</td>`)
+              .join('')}</tr>`
+        )
+        .join('')}</tbody>`
+    : '';
+  return `<div class="md-table-wrap"><table class="md-table">${headHtml}${bodyHtml}</table></div>`;
+}
+
+export function renderNoteMarkdown(rawText) {
+  const blocks = parseNoteBlocks(rawText);
+  if (!blocks.length) return '';
+
+  return blocks
+    .map((block) => {
+      if (block.type === 'heading') {
+        return `<p><strong>${renderInline(escapeHtml(block.text))}</strong></p>`;
+      }
+      if (block.type === 'list') {
+        return `<ul class="md-list">${block.items
+          .map((item) => `<li>${renderInline(escapeHtml(item.text))}</li>`)
+          .join('')}</ul>`;
+      }
+      if (block.type === 'table') {
+        return renderMarkdownTableHtml(block);
+      }
+      return `<p>${renderInline(escapeHtml(block.text))}</p>`;
+    })
     .join('');
 }
 

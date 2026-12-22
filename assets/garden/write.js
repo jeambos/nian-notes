@@ -17,6 +17,7 @@ import {
   isDividerLine,
   renderEmojiVisualHtml,
   renderInlineMarkdown,
+  renderNoteMarkdown,
   saveStoredPrefs,
   setCachedUser,
   setPlainEditableSelection,
@@ -35,7 +36,7 @@ import {
 } from './wechat.js';
 
 // Topbar
-const APP_VERSION = '2.14.0';
+const APP_VERSION = '2.15.0';
 const ACCIDENTAL_CLEAR_THRESHOLD = 12; // Non-whitespace chars cleared in one shot
 const UNDO_GRACE_MAX_CHARS = 5; // Keep undo available while typing up to 5 new chars; clear on 6th
 const topbarHomeLink = document.getElementById('topbar-home-link');
@@ -1796,10 +1797,15 @@ function renderTagStep() {
       if (isMergedGroup) excerptWrapClasses.push('is-merged');
       if (isExpanded) excerptWrapClasses.push('is-expanded');
 
-      // Render complete inline Markdown FIRST so CSS clamping never cuts syntax fences
-      const excerptsHtml = group.items
-        .map((item) => `<p class="tag-line-excerpt">${renderInlineMarkdown(item.content)}</p>`)
-        .join('');
+      // Render complete Markdown FIRST so CSS clamping never cuts syntax fences
+      const excerptsHtml = isMergedGroup
+        ? renderNoteMarkdown(group.items.map((item) => item.content).join('\n\n'))
+        : (() => {
+            const html = renderNoteMarkdown(group.items[0]?.content || '');
+            return html.startsWith('<p>')
+              ? html.replace(/^<p>/, '<p class="tag-line-excerpt">')
+              : html;
+          })();
 
       const excerptsWrapAttr = isMergedGroup ? ` data-toggle-expand="${startIdx}"` : '';
 
