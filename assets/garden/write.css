@@ -675,15 +675,24 @@ html.is-indented .notebook-editor {
 
 .auto-merge-footer {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   margin-top: 26px;
   padding-bottom: 6px;
 }
 
-.auto-merge-toggle {
+.auto-merge-group {
   display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.auto-merge-toggle {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
   cursor: pointer;
   user-select: none;
 }

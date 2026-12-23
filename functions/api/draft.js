@@ -31,7 +31,13 @@ export async function onRequestGet(context) {
       const stored = JSON.parse(row.lines_json || '[]');
       lines = Array.isArray(stored) ? stored : stored?.lines;
       if (stored && !Array.isArray(stored)) {
-        options = { presetTag: stored.presetTag, autoMergeParagraphs: stored.autoMergeParagraphs };
+        options = {
+          presetTag: stored.presetTag,
+          autoMergeParagraphs: stored.autoMergeParagraphs,
+          ...(typeof stored.autoMergeNonAdjacent === 'boolean'
+            ? { autoMergeNonAdjacent: stored.autoMergeNonAdjacent }
+            : {}),
+        };
       }
     } catch {
       lines = [];
@@ -63,7 +69,10 @@ export async function onRequestGet(context) {
 // updated_at is the compare-and-swap revision, including for legacy draft rows.
 export async function storeDraftRevision(db, authorId, draft, expected) {
   const data = [draft.step, draft.rawText, JSON.stringify({
-    lines: draft.lines, presetTag: draft.presetTag, autoMergeParagraphs: draft.autoMergeParagraphs,
+    lines: draft.lines,
+    presetTag: draft.presetTag,
+    autoMergeParagraphs: draft.autoMergeParagraphs,
+    autoMergeNonAdjacent: draft.autoMergeNonAdjacent === true,
   }), draft.activeBatchId ?? null, draft.replyToNoteId ?? null, draft.publishedJson ?? null];
   const next = Math.max(Date.now(), expected + 1);
   const stmt = expected === 0
@@ -157,6 +166,7 @@ export async function onRequestPut(context) {
       step, rawText, lines, activeBatchId, replyToNoteId, publishedJson,
       presetTag: typeof body.presetTag === 'string' ? body.presetTag.slice(0, 40) : '',
       autoMergeParagraphs: body.autoMergeParagraphs === true,
+      autoMergeNonAdjacent: body.autoMergeNonAdjacent === true,
     };
     let updatedAt = await storeDraftRevision(env.DB, auth.user.id, draft, expected);
     if (updatedAt === null && body.expectedRevision === undefined) {

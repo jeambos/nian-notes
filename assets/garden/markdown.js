@@ -1397,6 +1397,128 @@ export function isDividerLine(line) {
   return /^-{3,}$/.test(String(line || '').trim());
 }
 
+/**
+ * Splits text by blank lines (2+ newlines) into blocks, by single newline into lines,
+ * and by standalone `---` lines into forced separate sections (`sectionId`).
+ * - Lines separated by a single newline within the same section share `blockId` (adjacent).
+ * - Lines separated by 2+ newlines within the same section get distinct `blockId`s (non-adjacent).
+ * - Lines across a `---` divider get distinct `sectionId`s (NEVER merged even if given the same tag).
+ */
+export function parseStructuredLines(text) {
+  const normalized = String(text || '').replace(/\r\n?/g, '\n');
+  const rawLines = normalized.split('\n');
+  const items = [];
+  let blockId = 0;
+  let sectionId = 0;
+  let inBlock = false;
+  let hasContentInSection = false;
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (inBlock) {
+        blockId += 1;
+        inBlock = false;
+      }
+      continue;
+    }
+    if (isDividerLine(trimmed)) {
+      if (inBlock) {
+        blockId += 1;
+        inBlock = false;
+      }
+      if (hasContentInSection) {
+        sectionId += 1;
+        hasContentInSection = false;
+      }
+      continue;
+    }
+    items.push({ content: trimmed, tag: '', blockId, sectionId });
+    inBlock = true;
+    hasContentInSection = true;
+  }
+
+  return items;
+}
+
+/**
+ * Detects whether the structured lines actually need each auto-merge toggle:
+ * - `hasAdjacent`: at least one section contains 2+ lines sharing the same `blockId` (single newline).
+ * - `hasNonAdjacent`: at least one section contains 2+ distinct `blockId`s (2+ consecutive newlines).
+ * Lines separated only by `---` (distinct `sectionId`s) do not trigger either toggle.
+ */
+export function detectAutoMergeOptions(lines) {
+  let hasAdjacent = false;
+  let hasNonAdjacent = false;
+  const blockCounts = new Map();
+  const sectionBlocks = new Map();
+
+  for (const line of lines || []) {
+    if (typeof line?.blockId !== 'number') continue;
+    const section = line.sectionId ?? 0;
+    const blockKey = `${section}:${line.blockId}`;
+    const nextCount = (blockCounts.get(blockKey) || 0) + 1;
+    blockCounts.set(blockKey, nextCount);
+    if (nextCount >= 2) hasAdjacent = true;
+
+    let blocks = sectionBlocks.get(section);
+    if (!blocks) {
+      blocks = new Set();
+      sectionBlocks.set(section, blocks);
+    }
+    blocks.add(line.blockId);
+    if (blocks.size >= 2) hasNonAdjacent = true;
+
+    if (hasAdjacent && hasNonAdjacent) break;
+  }
+
+  return { hasAdjacent, hasNonAdjacent };
+}
+
+/**
+ * Groups lines into visual cards in Step 2:
+ * - Never merges across a `---` forced split barrier (distinct `sectionId`).
+ * - Always merges contiguous lines in the same section with the exact same non-empty tag.
+ * - When `autoMergeNonAdjacent` is ON, merges ALL contiguous untagged lines within the same section
+ *   regardless of how many newlines separate them (single or 2+).
+ * - Otherwise, when `autoMergeAdjacent` is ON (default), merges contiguous untagged lines sharing
+ *   the same `blockId` within the same section (single newline).
+ */
+export function buildTagDisplayGroups(
+  lines,
+  { autoMergeAdjacent = true, autoMergeNonAdjacent = false } = {}
+) {
+  const groups = [];
+  for (let i = 0; i < (lines || []).length; i++) {
+    const line = lines[i];
+    const lineSection = line.sectionId ?? 0;
+    const prevGroup = groups[groups.length - 1];
+    const sameSection = Boolean(prevGroup && (prevGroup.sectionId ?? 0) === lineSection);
+    const sameTag = Boolean(sameSection && line.tag && prevGroup.tag === line.tag);
+    const bothUntagged = Boolean(sameSection && !line.tag && !prevGroup.tag);
+    const sameBlock =
+      typeof line.blockId === 'number' && line.blockId === prevGroup?.blockId;
+    const autoMergePair = Boolean(
+      bothUntagged && (autoMergeNonAdjacent || (autoMergeAdjacent && sameBlock))
+    );
+
+    if (sameTag || autoMergePair) {
+      prevGroup.end = i;
+      prevGroup.items.push({ index: i, content: line.content });
+    } else {
+      groups.push({
+        start: i,
+        end: i,
+        tag: line.tag || '',
+        blockId: line.blockId,
+        sectionId: lineSection,
+        items: [{ index: i, content: line.content }],
+      });
+    }
+  }
+  return groups;
+}
+
 function findAllMarkdownSyntaxRanges(text, { includeDivider = false } = {}) {
   const bold = [];
   const italic = [];

@@ -436,12 +436,27 @@
       <main id="tag-view" class="tag-step-main hidden">
         <div id="tag-reply-banner" class="reply-quote-banner is-compact hidden" aria-label="引用回复原文"></div>
         <div id="tag-lines-list" class="tag-lines-list"></div>
-        <div id="auto-merge-footer" class="auto-merge-footer">
-          <label class="auto-merge-toggle" title="开启时，单次换行的相邻段落自动归为一组；空一行视为分组">
-            <span class="auto-merge-label">自动合并相邻段落</span>
-            <input id="auto-merge-switch" type="checkbox" checked />
-            <span class="auto-merge-track" aria-hidden="true"></span>
-          </label>
+        <div id="auto-merge-footer" class="auto-merge-footer hidden">
+          <div class="auto-merge-group">
+            <label
+              id="auto-merge-adjacent-row"
+              class="auto-merge-toggle"
+              title="开启时，单次换行的相邻段落自动归为一组；空一行视为分组"
+            >
+              <span class="auto-merge-label">自动合并相邻段落</span>
+              <input id="auto-merge-switch" type="checkbox" checked />
+              <span class="auto-merge-track" aria-hidden="true"></span>
+            </label>
+            <label
+              id="auto-merge-non-adjacent-row"
+              class="auto-merge-toggle hidden"
+              title="开启时，不论段落间有几次回车都合并为一条（粘贴 Markdown 长文适用，仍可用 --- 分条）"
+            >
+              <span class="auto-merge-label">自动合并不相邻段落</span>
+              <input id="auto-merge-non-adjacent-switch" type="checkbox" />
+              <span class="auto-merge-track" aria-hidden="true"></span>
+            </label>
+          </div>
         </div>
       </main>
 

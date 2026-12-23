@@ -2,7 +2,9 @@ import { applyAuthorAccent, getAuthorColor, pickFirstAvailableColor, renderColor
 import {
   apiFetch,
   applyFontPrefs,
+  buildTagDisplayGroups,
   clearMarkdownSyntaxHighlights,
+  detectAutoMergeOptions,
   EMOJI_STYLE,
   escapeHtml,
   findEnclosingMarkdownSpans,
@@ -15,6 +17,7 @@ import {
   getUserEmojiList,
   insertPlainEditableText,
   isDividerLine,
+  parseStructuredLines,
   renderEmojiVisualHtml,
   renderInlineMarkdown,
   renderNoteMarkdown,
@@ -36,7 +39,7 @@ import {
 } from './wechat.js';
 
 // Topbar
-const APP_VERSION = '2.15.0';
+const APP_VERSION = '2.16.0';
 const ACCIDENTAL_CLEAR_THRESHOLD = 12; // Non-whitespace chars cleared in one shot
 const UNDO_GRACE_MAX_CHARS = 5; // Keep undo available while typing up to 5 new chars; clear on 6th
 const topbarHomeLink = document.getElementById('topbar-home-link');
@@ -126,7 +129,10 @@ const tagReplyBanner = document.getElementById('tag-reply-banner');
 const tagToolbar = document.getElementById('tag-toolbar');
 const tagLinesList = document.getElementById('tag-lines-list');
 const autoMergeFooter = document.getElementById('auto-merge-footer');
+const autoMergeAdjacentRow = document.getElementById('auto-merge-adjacent-row');
 const autoMergeSwitch = document.getElementById('auto-merge-switch');
+const autoMergeNonAdjacentRow = document.getElementById('auto-merge-non-adjacent-row');
+const autoMergeNonAdjacentSwitch = document.getElementById('auto-merge-non-adjacent-switch');
 const mergeSummaryEl = document.getElementById('merge-summary');
 const publishBatchBtn = document.getElementById('publish-batch-btn');
 
@@ -273,6 +279,7 @@ const state = {
   setupColor: 'orange',
   step: 'compose', // 'compose' | 'tag' | 'published'
   autoMergeParagraphs: true, // Default ON: single newline auto-merges into 1 group, blank line splits
+  autoMergeNonAdjacent: false, // Default OFF: when ON, 2+ newlines also merge into 1 group (still split by ---)
   rawText: '',
   lines: [], // [{ content: string, tag: string, blockId: number, sectionId: number }]
   presetTag: '', // Silently carried from /nian/:tag pen-nib entry; auto-applied only to first group in Step 2
@@ -523,7 +530,12 @@ function applyRecoveredCloudDraft(d) {
   state.draftCloud = 'synced';
   state.draftCloudSavedAt = d.updatedAt;
   draftSession = { revision: d.updatedAt, conflict: false };
-  if (typeof d.autoMergeParagraphs === 'boolean') state.autoMergeParagraphs = d.autoMergeParagraphs;
+  state.autoMergeParagraphs =
+    typeof d.autoMergeParagraphs === 'boolean' ? d.autoMergeParagraphs : true;
+  state.autoMergeNonAdjacent = d.autoMergeNonAdjacent === true;
+  if (state.autoMergeNonAdjacent) {
+    state.autoMergeParagraphs = true;
+  }
   writeLocalDraftSnapshot(true);
   renderCurrentStep();
   if (state.replyToNoteId) loadReplyTargetNote(state.replyToNoteId);
@@ -570,6 +582,7 @@ function writeLocalDraftSnapshot(cloudSynced = false) {
         userId: state.user.id,
         step: state.step,
         autoMergeParagraphs: state.autoMergeParagraphs,
+        autoMergeNonAdjacent: state.autoMergeNonAdjacent,
         presetTag: state.presetTag || '',
         replyToNoteId: state.replyToNoteId || null,
         replyToNote: state.replyToNote || null,
@@ -630,6 +643,7 @@ async function uploadCloudDraft(session, {
         expectedRevision: session.revision,
         step: state.step,
         autoMergeParagraphs: state.autoMergeParagraphs,
+        autoMergeNonAdjacent: state.autoMergeNonAdjacent,
         presetTag: state.presetTag || '',
         replyToNoteId: state.replyToNoteId || null,
         rawText: state.rawText,
@@ -769,7 +783,7 @@ function restoreDraft() {
   if (!state.user) return false;
   clearTimeout(cloudSyncTimer);
   draftSession = { revision: 0, conflict: false };
-  Object.assign(state, { step: 'compose', rawText: '', lines: [], presetTag: '', replyToNote: null,
+  Object.assign(state, { step: 'compose', autoMergeParagraphs: true, autoMergeNonAdjacent: false, rawText: '', lines: [], presetTag: '', replyToNote: null,
     replyToNoteId: null, activeBatchId: null, publishedResult: null, frozenClearSnapshot: null,
     pendingCloudDraft: null, draftLocal: 'empty', draftCloud: 'idle', draftCloudSavedAt: null });
   setEditorText('');
@@ -798,6 +812,12 @@ function restoreDraft() {
     state.step = ['compose', 'tag', 'published'].includes(saved.step) ? saved.step : 'compose';
     if (typeof saved.autoMergeParagraphs === 'boolean') {
       state.autoMergeParagraphs = saved.autoMergeParagraphs;
+    }
+    if (typeof saved.autoMergeNonAdjacent === 'boolean') {
+      state.autoMergeNonAdjacent = saved.autoMergeNonAdjacent;
+    }
+    if (state.autoMergeNonAdjacent) {
+      state.autoMergeParagraphs = true;
     }
     if (
       state.rawText &&
@@ -950,7 +970,7 @@ function openInfoModal() {
   if (state.step === 'tag') {
     infoModalTitle.textContent = '贴标签说明';
     infoModalList.innerHTML = `
-      <li class="info-modal-item"><strong>自动合并相邻段落</strong>：单次换行的相邻段落默认自动归入同一张卡片；如需逐行独立贴标签，可关闭列表底部的开关，再点「⤒」手动向上合并。</li>
+      <li class="info-modal-item"><strong>自动合并段落</strong>：单次换行的相邻段落默认自动归为一组；粘贴以空行分段的 Markdown 长文时，可开启底部的「自动合并不相邻段落」一键合为一条（仍可用 <code>---</code> 强制分条）。关闭开关后也可点「⤒」手动向上合并。</li>
       <li class="info-modal-item"><strong>每组一个标签</strong>：点击「+」新建标签，点击「···」从已有标签中选取；已贴标签的卡片仅保留标签胶囊。</li>
       <li class="info-modal-item"><strong>修改或拆散</strong>：点击标签旁的「×」即可移除标签并取消合并，重新归类。</li>
       <li class="info-modal-item"><strong>全部贴完即可发表</strong>：所有组别都贴好标签后，底部「发表」按钮会自动点亮。</li>
@@ -1155,60 +1175,14 @@ function splitNonEmptyLines(text) {
     .filter((line) => Boolean(line) && !isDividerLine(line));
 }
 
-/**
- * Splits text by blank lines (2+ newlines) into blocks, by single newline into lines,
- * and by standalone `---` lines into forced separate sections (`sectionId`).
- * - Lines separated by a single newline within the same section share `blockId` (auto-mergeable).
- * - Lines separated by 2+ newlines get distinct `blockId`s (separate groups, still mergeable if given same tag).
- * - Lines across a `---` divider get distinct `sectionId`s (NEVER merged even if given the same tag).
- */
-function parseStructuredLines(text) {
-  const normalized = String(text || '').replace(/\r\n?/g, '\n');
-  const rawLines = normalized.split('\n');
-  const items = [];
-  let blockId = 0;
-  let sectionId = 0;
-  let inBlock = false;
-  let hasContentInSection = false;
-
-  for (const rawLine of rawLines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      if (inBlock) {
-        blockId += 1;
-        inBlock = false;
-      }
-      continue;
-    }
-    if (isDividerLine(trimmed)) {
-      if (inBlock) {
-        blockId += 1;
-        inBlock = false;
-      }
-      if (hasContentInSection) {
-        sectionId += 1;
-        hasContentInSection = false;
-      }
-      continue;
-    }
-    items.push({ content: trimmed, tag: '', blockId, sectionId });
-    inBlock = true;
-    hasContentInSection = true;
-  }
-
-  return items;
-}
-
-function hasAutoMergeableBlocks(lines) {
-  const counts = new Map();
-  for (const line of lines) {
-    if (typeof line.blockId !== 'number') continue;
-    const key = `${line.sectionId ?? 0}:${line.blockId}`;
-    const next = (counts.get(key) || 0) + 1;
-    if (next >= 2) return true;
-    counts.set(key, next);
-  }
-  return false;
+function getEffectiveAutoMergeOptions(lines = state.lines) {
+  const { hasAdjacent, hasNonAdjacent } = detectAutoMergeOptions(lines);
+  return {
+    hasAdjacent,
+    hasNonAdjacent,
+    autoMergeAdjacent: state.autoMergeParagraphs,
+    autoMergeNonAdjacent: hasNonAdjacent && state.autoMergeNonAdjacent,
+  };
 }
 
 /**
@@ -1653,47 +1627,6 @@ function renderCurrentStep() {
   updateDraftStatusUI();
 }
 
-/**
- * Groups lines into visual cards:
- * - Never merges across a `---` forced split barrier (distinct `sectionId`).
- * - Always merges contiguous lines in the same section with the exact same non-empty tag.
- * - When `autoMerge` is ON (default), also pre-groups untagged lines sharing the same `blockId`
- *   within the same section (separated by a single newline; 2+ newlines start a new block).
- */
-function buildTagDisplayGroups(lines, autoMerge) {
-  const groups = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const lineSection = line.sectionId ?? 0;
-    const prevGroup = groups[groups.length - 1];
-    const sameSection = Boolean(prevGroup && (prevGroup.sectionId ?? 0) === lineSection);
-    const sameTag = Boolean(sameSection && line.tag && prevGroup.tag === line.tag);
-    const sameUntaggedBlock = Boolean(
-      sameSection &&
-        autoMerge &&
-        !line.tag &&
-        !prevGroup.tag &&
-        typeof line.blockId === 'number' &&
-        line.blockId === prevGroup.blockId
-    );
-
-    if (sameTag || sameUntaggedBlock) {
-      prevGroup.end = i;
-      prevGroup.items.push({ index: i, content: line.content });
-    } else {
-      groups.push({
-        start: i,
-        end: i,
-        tag: line.tag || '',
-        blockId: line.blockId,
-        sectionId: lineSection,
-        items: [{ index: i, content: line.content }],
-      });
-    }
-  }
-  return groups;
-}
-
 function syncMergedExcerptClamps() {
   for (const box of tagLinesList.querySelectorAll('.tag-group-excerpts.is-merged')) {
     if (box.classList.contains('is-expanded')) {
@@ -1748,15 +1681,28 @@ function renderUnifiedTagPanelHtml(startIdx, endIdx, availableTags, suspendedTag
 }
 
 function renderTagStep() {
-  const showAutoMerge = hasAutoMergeableBlocks(state.lines);
+  const { hasAdjacent, hasNonAdjacent, autoMergeAdjacent, autoMergeNonAdjacent } =
+    getEffectiveAutoMergeOptions(state.lines);
   if (autoMergeFooter) {
-    autoMergeFooter.classList.toggle('hidden', !showAutoMerge);
+    autoMergeFooter.classList.toggle('hidden', !hasAdjacent && !hasNonAdjacent);
+  }
+  if (autoMergeAdjacentRow) {
+    autoMergeAdjacentRow.classList.toggle('hidden', !hasAdjacent);
+  }
+  if (autoMergeNonAdjacentRow) {
+    autoMergeNonAdjacentRow.classList.toggle('hidden', !hasNonAdjacent);
   }
   if (autoMergeSwitch) {
     autoMergeSwitch.checked = state.autoMergeParagraphs;
   }
+  if (autoMergeNonAdjacentSwitch) {
+    autoMergeNonAdjacentSwitch.checked = state.autoMergeNonAdjacent;
+  }
 
-  const groups = buildTagDisplayGroups(state.lines, state.autoMergeParagraphs);
+  const groups = buildTagDisplayGroups(state.lines, {
+    autoMergeAdjacent,
+    autoMergeNonAdjacent,
+  });
   const untaggedGroupsCount = groups.filter((g) => !g.tag).length;
 
   // Do not show tagged/total counts; show only remaining untagged count next to Publish,
@@ -1940,7 +1886,10 @@ function clearGroupTag(startIdx, endIdx) {
     state.lines[i].tag = '';
   }
   // Open the unified 2-in-1 tag input/picker panel directly after deleting the tag
-  const nextGroups = buildTagDisplayGroups(state.lines, state.autoMergeParagraphs);
+  const nextGroups = buildTagDisplayGroups(
+    state.lines,
+    getEffectiveAutoMergeOptions(state.lines)
+  );
   const targetGroup = nextGroups.find((g) => g.start <= startIdx && g.end >= startIdx) || {
     start: startIdx,
     end: startIdx,
@@ -2314,7 +2263,10 @@ function goToTagStep() {
 
   // If arrived from /nian/:tag pen-nib button, auto-tag ONLY the first merged group and leave the rest untagged
   if (state.presetTag) {
-    const initialGroups = buildTagDisplayGroups(nextLines, state.autoMergeParagraphs);
+    const initialGroups = buildTagDisplayGroups(
+      nextLines,
+      getEffectiveAutoMergeOptions(nextLines)
+    );
     const firstGroup = initialGroups[0];
     if (firstGroup && !firstGroup.tag) {
       for (let i = firstGroup.start; i <= firstGroup.end; i++) {
@@ -2466,6 +2418,8 @@ function focusFirstUntaggedGroup() {
 function closePublishedBatchState({ deleteCloud = true, keepalive = false } = {}) {
   state.activeBatchId = null;
   state.publishedResult = null;
+  state.autoMergeParagraphs = true;
+  state.autoMergeNonAdjacent = false;
   state.rawText = '';
   state.lines = [];
   state.presetTag = '';
@@ -2732,8 +2686,7 @@ window.addEventListener('pageshow', (e) => {
 draftStatusBtn.addEventListener('click', handleDraftStatusClick);
 draftUndoBtn?.addEventListener('click', restoreFromFrozenClear);
 updateAppBtn?.addEventListener('click', handleAppUpdate);
-autoMergeSwitch?.addEventListener('change', () => {
-  state.autoMergeParagraphs = autoMergeSwitch.checked;
+function applyAutoMergeToggleChange() {
   state.activePanel = null;
   state.expandedGroups.clear();
   state.missingIndices.clear();
@@ -2742,6 +2695,22 @@ autoMergeSwitch?.addEventListener('change', () => {
   }
   saveDraft({ syncCloud: true, immediateCloud: false });
   renderTagStep();
+}
+
+autoMergeSwitch?.addEventListener('change', () => {
+  state.autoMergeParagraphs = autoMergeSwitch.checked;
+  if (!state.autoMergeParagraphs) {
+    state.autoMergeNonAdjacent = false;
+  }
+  applyAutoMergeToggleChange();
+});
+
+autoMergeNonAdjacentSwitch?.addEventListener('change', () => {
+  state.autoMergeNonAdjacent = autoMergeNonAdjacentSwitch.checked;
+  if (state.autoMergeNonAdjacent) {
+    state.autoMergeParagraphs = true;
+  }
+  applyAutoMergeToggleChange();
 });
 toTagBtn.addEventListener('click', goToTagStep);
 mergeSummaryEl.addEventListener('click', focusFirstUntaggedGroup);

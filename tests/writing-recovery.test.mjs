@@ -327,3 +327,156 @@ test('write page shows editing note badge beside centered sync pen and switches 
   assert.match(js, /function formatEditingBatchNoteLabel\(\)/);
   assert.match(js, /if \(ids\.length === 1\) return `#\$\{ids\[0\]\}`;/);
 });
+
+test('auto-merge switches show only when needed and merge non-adjacent paragraphs while honoring --- dividers', async () => {
+  const {
+    parseStructuredLines,
+    detectAutoMergeOptions,
+    buildTagDisplayGroups,
+  } = await import('../assets/garden/markdown.js');
+
+  // 1. Single paragraph (even with surrounding blank lines): hide both switches
+  assert.deepEqual(detectAutoMergeOptions(parseStructuredLines('只有一段')), {
+    hasAdjacent: false,
+    hasNonAdjacent: false,
+  });
+  assert.deepEqual(detectAutoMergeOptions(parseStructuredLines('\n\n只有一段\n\n')), {
+    hasAdjacent: false,
+    hasNonAdjacent: false,
+  });
+
+  // 2. Only single newline: show only "自动合并相邻段落"
+  const adjacentOnly = parseStructuredLines('第一段\n第二段\n第三段');
+  assert.deepEqual(detectAutoMergeOptions(adjacentOnly), {
+    hasAdjacent: true,
+    hasNonAdjacent: false,
+  });
+  assert.equal(
+    buildTagDisplayGroups(adjacentOnly, { autoMergeAdjacent: true, autoMergeNonAdjacent: false }).length,
+    1
+  );
+  assert.equal(
+    buildTagDisplayGroups(adjacentOnly, { autoMergeAdjacent: false, autoMergeNonAdjacent: false }).length,
+    3
+  );
+
+  // 3. Only 2+ consecutive newlines (Markdown long-form paste): show only "自动合并不相邻段落"
+  const nonAdjacentOnly = parseStructuredLines('第一段\n\n第二段\n\n\n第三段\n\n\n\n第四段');
+  assert.deepEqual(detectAutoMergeOptions(nonAdjacentOnly), {
+    hasAdjacent: false,
+    hasNonAdjacent: true,
+  });
+  assert.equal(
+    buildTagDisplayGroups(nonAdjacentOnly, { autoMergeAdjacent: true, autoMergeNonAdjacent: false }).length,
+    4
+  );
+  const mergedLongForm = buildTagDisplayGroups(nonAdjacentOnly, {
+    autoMergeAdjacent: true,
+    autoMergeNonAdjacent: true,
+  });
+  assert.equal(mergedLongForm.length, 1);
+  assert.deepEqual(
+    mergedLongForm[0].items.map((item) => item.content),
+    ['第一段', '第二段', '第三段', '第四段']
+  );
+
+  // 4. Both single newline and 2+ newlines present: show both switches
+  const mixed = parseStructuredLines('段一\n段二\n\n段三\n\n\n段四');
+  assert.deepEqual(detectAutoMergeOptions(mixed), {
+    hasAdjacent: true,
+    hasNonAdjacent: true,
+  });
+  assert.deepEqual(
+    buildTagDisplayGroups(mixed, { autoMergeAdjacent: true, autoMergeNonAdjacent: false }).map(
+      (g) => g.items.map((item) => item.content)
+    ),
+    [['段一', '段二'], ['段三'], ['段四']]
+  );
+  assert.deepEqual(
+    buildTagDisplayGroups(mixed, { autoMergeAdjacent: true, autoMergeNonAdjacent: true }).map(
+      (g) => g.items.map((item) => item.content)
+    ),
+    [['段一', '段二', '段三', '段四']]
+  );
+  assert.deepEqual(
+    buildTagDisplayGroups(mixed, { autoMergeAdjacent: false, autoMergeNonAdjacent: false }).map(
+      (g) => g.items.map((item) => item.content)
+    ),
+    [['段一'], ['段二'], ['段三'], ['段四']]
+  );
+
+  // 5. Standalone --- always forces separate entries even when non-adjacent auto-merge is ON
+  const onlyDividers = parseStructuredLines('条目一\n\n---\n\n条目二');
+  assert.deepEqual(detectAutoMergeOptions(onlyDividers), {
+    hasAdjacent: false,
+    hasNonAdjacent: false,
+  });
+  assert.equal(
+    buildTagDisplayGroups(onlyDividers, { autoMergeAdjacent: true, autoMergeNonAdjacent: true }).length,
+    2
+  );
+
+  const dividedLongForm = parseStructuredLines('上篇一\n\n上篇二\n\n---\n\n下篇一\n\n\n下篇二');
+  assert.deepEqual(detectAutoMergeOptions(dividedLongForm), {
+    hasAdjacent: false,
+    hasNonAdjacent: true,
+  });
+  assert.deepEqual(
+    buildTagDisplayGroups(dividedLongForm, {
+      autoMergeAdjacent: true,
+      autoMergeNonAdjacent: true,
+    }).map((g) => g.items.map((item) => item.content)),
+    [
+      ['上篇一', '上篇二'],
+      ['下篇一', '下篇二'],
+    ]
+  );
+
+  // 6. Markup & defaults verification in write/index.html & write.js
+  const html = await readFile(new URL('../write/index.html', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../assets/garden/write.js', import.meta.url), 'utf8');
+  assert.match(
+    html,
+    /id="auto-merge-adjacent-row"[\s\S]*自动合并相邻段落[\s\S]*id="auto-merge-switch" type="checkbox" checked[\s\S]*id="auto-merge-non-adjacent-row"[\s\S]*自动合并不相邻段落[\s\S]*id="auto-merge-non-adjacent-switch" type="checkbox"(?!\s+checked)/
+  );
+  assert.match(js, /autoMergeNonAdjacent:\s*false/);
+});
+
+sqliteTest('cloud draft persists and restores autoMergeNonAdjacent option', async t => {
+  const { sqlite, db: DB } = await createTestDb();
+  t.after(() => sqlite.close());
+  sqlite.exec("INSERT INTO users(id,username,display_name,role,created_at) VALUES ('a','a','A','admin',1)");
+  const secret = 'local-fixture-only';
+  const token = await signSessionToken({ id: 'a', username: 'a', displayName: 'A', role: 'admin' }, secret);
+  const putRes = await drafts.onRequestPut({
+    env: { DB, SESSION_SECRET: secret },
+    request: new Request('https://example.test/api/draft', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + token, 'X-Draft-Author': 'a' },
+      body: JSON.stringify({
+        expectedRevision: 0,
+        step: 'tag',
+        autoMergeParagraphs: true,
+        autoMergeNonAdjacent: true,
+        rawText: '一\n\n二',
+        lines: [
+          { content: '一', tag: '', blockId: 0, sectionId: 0 },
+          { content: '二', tag: '', blockId: 1, sectionId: 0 },
+        ],
+      }),
+    }),
+  });
+  assert.equal(putRes.status, 200);
+
+  const getRes = await drafts.onRequestGet({
+    env: { DB, SESSION_SECRET: secret },
+    request: new Request('https://example.test/api/draft', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + token, 'X-Draft-Author': 'a' },
+    }),
+  });
+  assert.equal(getRes.status, 200);
+  const { draft } = await getRes.json();
+  assert.equal(draft.autoMergeParagraphs, true);
+  assert.equal(draft.autoMergeNonAdjacent, true);
+});
