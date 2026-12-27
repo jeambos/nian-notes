@@ -9,7 +9,7 @@ import {
   SiteSettingsUnavailable,
 } from './functions/_lib/site-settings.js';
 import { transformAppShellHtml } from './functions/_lib/share-meta.js';
-import { runScheduledWeeklyDigest } from './functions/_lib/digest.js';
+import { runScheduledDigests } from './functions/_lib/digest.js';
 import * as authSetup from './functions/api/auth/setup.js';
 import * as authLogin from './functions/api/auth/login.js';
 import * as authLogout from './functions/api/auth/logout.js';
@@ -860,14 +860,17 @@ export default {
     ctx.waitUntil(
       (async () => {
         if (!env?.DB) return;
+        const scheduledTime = event?.scheduledTime || Date.now();
         try {
-          await runScheduledWeeklyDigest(env, {
-            scheduledTime: event?.scheduledTime || Date.now(),
-          });
+          const result = await runScheduledDigests(env, { scheduledTime });
+          if (result?.weeklyError) {
+            logServerError('worker:scheduled:weekly', result.weeklyError, { scheduledTime });
+          }
+          if (result?.dailyError) {
+            logServerError('worker:scheduled:daily', result.dailyError, { scheduledTime });
+          }
         } catch (err) {
-          logServerError('worker:scheduled', err, {
-            scheduledTime: event?.scheduledTime || Date.now(),
-          });
+          logServerError('worker:scheduled', err, { scheduledTime });
         }
       })()
     );

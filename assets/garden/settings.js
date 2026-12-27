@@ -105,6 +105,18 @@ const digestAuthorRecipients = document.getElementById('digest-author-recipients
 const digestExtraRecipients = document.getElementById('digest-extra-recipients');
 const digestConfigMsg = document.getElementById('digest-config-msg');
 const digestConfigSave = document.getElementById('digest-config-save');
+const dailyDigestStatusDot = document.getElementById('daily-digest-status-dot');
+const dailyDigestAutoTitle = document.getElementById('daily-digest-auto-title');
+const dailyDigestScheduleBanner = document.getElementById('daily-digest-schedule-banner');
+const dailyDigestConfigToggle = document.getElementById('daily-digest-config-toggle');
+const dailyDigestConfigDrawer = document.getElementById('daily-digest-config-drawer');
+const dailyDigestConfigForm = document.getElementById('daily-digest-config-form');
+const dailyDigestScheduleHour = document.getElementById('daily-digest-schedule-hour');
+const dailyDigestAutoToggle = document.getElementById('daily-digest-auto-toggle');
+const dailyDigestAuthorRecipients = document.getElementById('daily-digest-author-recipients');
+const dailyDigestExtraRecipients = document.getElementById('daily-digest-extra-recipients');
+const dailyDigestConfigMsg = document.getElementById('daily-digest-config-msg');
+const dailyDigestConfigSave = document.getElementById('daily-digest-config-save');
 const digestManualToggle = document.getElementById('digest-manual-toggle');
 const digestManualDrawer = document.getElementById('digest-manual-drawer');
 const digestStartDate = document.getElementById('digest-start-date');
@@ -145,9 +157,12 @@ let toastTimer = null;
 let digestState = {
   loaded: false,
   config: null,
+  dailyConfig: null,
   authors: [],
   resolvedRecipients: [],
+  dailyResolvedRecipients: [],
   nextScheduled: null,
+  dailyNextScheduled: null,
   history: [],
   preview: null,
   previewMode: 'html',
@@ -217,21 +232,26 @@ profileEditCancel?.addEventListener('click', () => {
 });
 bindDrawerToggle(pwDrawerToggle, pwDrawer, { closedLabel: '修改', openLabel: '收起' });
 bindDrawerToggle(digestConfigToggle, digestConfigDrawer, { closedLabel: '详细设置', openLabel: '收起' });
+bindDrawerToggle(dailyDigestConfigToggle, dailyDigestConfigDrawer, { closedLabel: '详细设置', openLabel: '收起' });
 bindDrawerToggle(digestManualToggle, digestManualDrawer);
 bindDrawerToggle(digestManualMoreToggle, digestManualMoreDrawer);
 bindDrawerToggle(digestHistoryToggle, digestHistoryDrawer);
 bindDrawerToggle(addAuthorToggle, addAuthorDrawer);
 bindDrawerToggle(testEmailToggle, testEmailDrawer);
 
-if (digestScheduleHour && !digestScheduleHour.options.length) {
+function populateHourSelect(selectEl, defaultHour) {
+  if (!selectEl || selectEl.options.length) return;
   for (let h = 0; h < 24; h++) {
     const opt = document.createElement('option');
     opt.value = String(h);
     opt.textContent = `${String(h).padStart(2, '0')}:00`;
-    if (h === 10) opt.selected = true;
-    digestScheduleHour.appendChild(opt);
+    if (h === defaultHour) opt.selected = true;
+    selectEl.appendChild(opt);
   }
 }
+
+populateHourSelect(digestScheduleHour, 10);
+populateHourSelect(dailyDigestScheduleHour, 9);
 
 if (settingsTabsNav) {
   for (const btn of settingsTabsNav.querySelectorAll('[data-settings-tab]')) {
@@ -606,8 +626,17 @@ function applyDigestDatePreset(preset) {
   const today = getBeijingTodayKey();
   let start = '';
   let end = today;
+  let manualType = 'weekly';
 
-  if (preset === 'last7') {
+  if (preset === 'yesterday') {
+    start = shiftDateKeyStr(today, -1);
+    end = start;
+    manualType = 'daily';
+  } else if (preset === 'today') {
+    start = today;
+    end = today;
+    manualType = 'daily';
+  } else if (preset === 'last7') {
     start = shiftDateKeyStr(today, -6);
     end = today;
   } else if (preset === 'lastCycle') {
@@ -633,6 +662,7 @@ function applyDigestDatePreset(preset) {
 
   if (digestStartDate) digestStartDate.value = start;
   if (digestEndDate) digestEndDate.value = end;
+  setRadioValue('digest-manual-type', manualType);
   resetDigestSendArm();
 }
 
@@ -671,7 +701,7 @@ function renderDigestScheduleBanner() {
   const scheduleLabel = `每${weekdayNames[dow] || '周三'} ${String(hour).padStart(2, '0')}:00`;
 
   if (digestAutoTitle) {
-    digestAutoTitle.textContent = `${scheduleLabel} 自动发信`;
+    digestAutoTitle.textContent = `周报 · ${scheduleLabel} 自动发信`;
   }
 
   const setDot = (cls) => {
@@ -705,17 +735,64 @@ function renderDigestScheduleBanner() {
   digestScheduleBanner.innerHTML = `下期 <strong>${escapeHtml(sendDot)}（${escapeHtml(next.weekday)}）${escapeHtml(next.sendTime)}</strong> · 读取 ${escapeHtml(rangeStr)} · ${escapeHtml(recStr)}`;
 }
 
-function renderDigestAuthorRecipients() {
-  if (!digestAuthorRecipients) return;
-  const authors = digestState.authors || [];
-  const selectedIds = new Set(digestState.config?.recipientUserIds || []);
+function renderDailyDigestScheduleBanner() {
+  if (!dailyDigestScheduleBanner) return;
+  const next = digestState.dailyNextScheduled;
+  const enabled = Boolean(digestState.dailyConfig?.enabled);
+  const recipientCount = digestState.dailyResolvedRecipients?.length || 0;
+  const hour =
+    typeof digestState.dailyConfig?.scheduleHour === 'number'
+      ? digestState.dailyConfig.scheduleHour
+      : 9;
+  const scheduleLabel = `每日 ${String(hour).padStart(2, '0')}:00`;
 
-  if (!authors.length) {
-    digestAuthorRecipients.innerHTML = '<span class="field-hint">暂无作者</span>';
+  if (dailyDigestAutoTitle) {
+    dailyDigestAutoTitle.textContent = `日报 · ${scheduleLabel} 自动发信`;
+  }
+
+  const setDot = (cls) => {
+    if (!dailyDigestStatusDot) return;
+    dailyDigestStatusDot.className = `digest-dot ${cls}`;
+  };
+
+  if (!emailEnabled) {
+    setDot('is-warn');
+    dailyDigestScheduleBanner.innerHTML = '未配置 <code>RESEND_API_KEY</code>，仅可预览与复制文本';
     return;
   }
 
-  digestAuthorRecipients.innerHTML = authors
+  if (!enabled) {
+    setDot('is-off');
+    const recHint = recipientCount > 0 ? `已配订阅 ${recipientCount} 人` : '未选收件人';
+    dailyDigestScheduleBanner.textContent = `自动发信已关闭 · ${recHint}，开启后每日汇总前一日笔记`;
+    return;
+  }
+
+  if (!next) {
+    setDot('is-on');
+    dailyDigestScheduleBanner.textContent = `${scheduleLabel} 自动汇总前一日笔记并发送`;
+    return;
+  }
+
+  setDot(recipientCount > 0 ? 'is-on' : 'is-warn');
+  const sendDot = String(next.sendDate || '').replace(/-/g, '.');
+  const targetStr = String(next.startDate || '').slice(5).replace(/-/g, '.');
+  const recStr = recipientCount > 0 ? `订阅 ${recipientCount} 人` : '未选收件人';
+
+  dailyDigestScheduleBanner.innerHTML = `下期 <strong>${escapeHtml(sendDot)}（${escapeHtml(next.weekday || '')}）${escapeHtml(next.sendTime)}</strong> · 读取昨日 ${escapeHtml(targetStr)} · ${escapeHtml(recStr)}`;
+}
+
+function renderAuthorRecipientChips(containerEl, selectedIdsList, dataAttr) {
+  if (!containerEl) return;
+  const authors = digestState.authors || [];
+  const selectedIds = new Set(selectedIdsList || []);
+
+  if (!authors.length) {
+    containerEl.innerHTML = '<span class="field-hint">暂无作者</span>';
+    return;
+  }
+
+  containerEl.innerHTML = authors
     .map((a) => {
       const c = getAuthorColor(a.color);
       const hasEmail = Boolean(a.email);
@@ -724,7 +801,7 @@ function renderDigestAuthorRecipients() {
         <label class="digest-recipient-chip ${checked ? 'is-checked' : ''} ${hasEmail ? '' : 'is-disabled'}">
           <input
             type="checkbox"
-            data-digest-user-id="${escapeHtml(a.id)}"
+            ${dataAttr}="${escapeHtml(a.id)}"
             ${checked ? 'checked' : ''}
             ${hasEmail ? '' : 'disabled'}
           />
@@ -736,11 +813,24 @@ function renderDigestAuthorRecipients() {
     })
     .join('');
 
-  for (const cb of digestAuthorRecipients.querySelectorAll('[data-digest-user-id]')) {
+  for (const cb of containerEl.querySelectorAll(`[${dataAttr}]`)) {
     cb.addEventListener('change', () => {
       cb.closest('.digest-recipient-chip')?.classList.toggle('is-checked', cb.checked);
     });
   }
+}
+
+function renderDigestAuthorRecipients() {
+  renderAuthorRecipientChips(
+    digestAuthorRecipients,
+    digestState.config?.recipientUserIds,
+    'data-digest-user-id'
+  );
+  renderAuthorRecipientChips(
+    dailyDigestAuthorRecipients,
+    digestState.dailyConfig?.recipientUserIds,
+    'data-daily-digest-user-id'
+  );
 }
 
 function renderDigestHistory() {
@@ -750,7 +840,7 @@ function renderDigestHistory() {
     digestHistoryCount.textContent = `${items.length} 条`;
   }
   if (!items.length) {
-    digestHistoryList.innerHTML = '<li class="digest-history-empty">暂无周报发送记录</li>';
+    digestHistoryList.innerHTML = '<li class="digest-history-empty">暂无发送记录</li>';
     return;
   }
 
@@ -764,8 +854,12 @@ function renderDigestHistory() {
   digestHistoryList.innerHTML = items
     .map((item) => {
       const st = statusLabels[item.status] || { text: item.status, cls: '' };
+      const isDaily = item.type === 'daily';
+      const typeText = isDaily ? '日报' : '周报';
       const modeText = item.mode === 'auto' ? '自动' : '手动';
-      const rangeText = `${String(item.startDate || '').replace(/-/g, '.')} — ${String(item.endDate || '').replace(/-/g, '.')}`;
+      const startDot = String(item.startDate || '').replace(/-/g, '.');
+      const endDot = String(item.endDate || '').replace(/-/g, '.');
+      const rangeText = startDot && startDot === endDot ? startDot : `${startDot} — ${endDot}`;
       const timeText = item.createdAt ? formatTimestamp(item.createdAt) : '';
       const recCount = Array.isArray(item.recipients) ? item.recipients.length : 0;
       const detailParts = [
@@ -779,6 +873,7 @@ function renderDigestHistory() {
         <li class="digest-history-row">
           <div class="digest-history-top">
             <span class="digest-history-range">
+              <span class="digest-type-badge ${isDaily ? 'is-daily' : ''}">${typeText}</span>
               <span class="digest-mode-badge ${item.mode === 'auto' ? 'is-auto' : ''}">${modeText}</span>
               <span>${escapeHtml(rangeText)}</span>
             </span>
@@ -812,9 +907,9 @@ function renderDigestPreviewBox() {
     const parts = [
       `${s.noteCount} 段思考`,
       `${Number(s.charCount || 0).toLocaleString('en-US')} 字`,
-      `活跃 ${s.activeDays}/${s.dayCount} 天`,
-      `${s.tagCount} 个主题`,
     ];
+    if (s.dayCount > 1) parts.push(`活跃 ${s.activeDays}/${s.dayCount} 天`);
+    parts.push(`${s.tagCount} 个主题`);
     if (s.replyCount > 0) parts.push(`${s.replyCount} 处引用回响`);
     digestPreviewStats.textContent = parts.join(' · ');
   }
@@ -843,9 +938,18 @@ async function loadDigestAdminPanel({ preserveManualDates = false } = {}) {
     const data = await apiFetch('/nian/api/admin/digest/config');
     digestState.loaded = true;
     digestState.config = data?.config || { enabled: true, scope: 'all', recipientUserIds: [], extraRecipients: [] };
+    digestState.dailyConfig = data?.dailyConfig || {
+      enabled: false,
+      scope: 'all',
+      scheduleHour: 9,
+      recipientUserIds: [],
+      extraRecipients: [],
+    };
     digestState.authors = data?.authors || allUsers;
     digestState.resolvedRecipients = data?.resolvedRecipients || [];
+    digestState.dailyResolvedRecipients = data?.dailyResolvedRecipients || [];
     digestState.nextScheduled = data?.nextScheduled || null;
+    digestState.dailyNextScheduled = data?.dailyNextScheduled || null;
     digestState.history = data?.history || [];
     if (typeof data?.emailEnabled === 'boolean') emailEnabled = data.emailEnabled;
 
@@ -869,6 +973,22 @@ async function loadDigestAdminPanel({ preserveManualDates = false } = {}) {
       digestExtraRecipients.value = (digestState.config.extraRecipients || []).join(', ');
     }
 
+    if (dailyDigestAutoToggle) dailyDigestAutoToggle.checked = Boolean(digestState.dailyConfig.enabled);
+    if (dailyDigestScheduleHour) {
+      dailyDigestScheduleHour.value = String(
+        typeof digestState.dailyConfig.scheduleHour === 'number'
+          ? digestState.dailyConfig.scheduleHour
+          : 9
+      );
+    }
+    setRadioValue(
+      'daily-digest-auto-scope',
+      digestState.dailyConfig.scope === 'public' ? 'public' : 'all'
+    );
+    if (dailyDigestExtraRecipients) {
+      dailyDigestExtraRecipients.value = (digestState.dailyConfig.extraRecipients || []).join(', ');
+    }
+
     if (!preserveManualDates) {
       setRadioValue('digest-manual-scope', digestState.config.scope === 'public' ? 'public' : 'all');
       applyDigestDatePreset('last7');
@@ -876,11 +996,15 @@ async function loadDigestAdminPanel({ preserveManualDates = false } = {}) {
 
     if (digestSendBtn) digestSendBtn.disabled = !emailEnabled;
     renderDigestScheduleBanner();
+    renderDailyDigestScheduleBanner();
     renderDigestAuthorRecipients();
     renderDigestHistory();
   } catch (err) {
     if (digestScheduleBanner) {
       digestScheduleBanner.textContent = err?.message || '读取周报设置失败';
+    }
+    if (dailyDigestScheduleBanner) {
+      dailyDigestScheduleBanner.textContent = err?.message || '读取日报设置失败';
     }
   }
 }
@@ -891,7 +1015,7 @@ digestAutoToggle?.addEventListener('change', async () => {
   try {
     const res = await apiFetch('/nian/api/admin/digest/config', {
       method: 'PUT',
-      body: { enabled: nextEnabled },
+      body: { type: 'weekly', enabled: nextEnabled },
     });
     digestState.config = res.config;
     digestState.resolvedRecipients = res.resolvedRecipients || [];
@@ -903,6 +1027,27 @@ digestAutoToggle?.addEventListener('change', async () => {
     showToast(err.message || '切换失败');
   } finally {
     digestAutoToggle.disabled = false;
+  }
+});
+
+dailyDigestAutoToggle?.addEventListener('change', async () => {
+  const nextEnabled = Boolean(dailyDigestAutoToggle.checked);
+  dailyDigestAutoToggle.disabled = true;
+  try {
+    const res = await apiFetch('/nian/api/admin/digest/config', {
+      method: 'PUT',
+      body: { type: 'daily', enabled: nextEnabled },
+    });
+    digestState.dailyConfig = res.dailyConfig;
+    digestState.dailyResolvedRecipients = res.dailyResolvedRecipients || [];
+    if (res.dailyNextScheduled) digestState.dailyNextScheduled = res.dailyNextScheduled;
+    renderDailyDigestScheduleBanner();
+    showToast(nextEnabled ? '已开启每日自动发信' : '已关闭每日自动发信');
+  } catch (err) {
+    dailyDigestAutoToggle.checked = !nextEnabled;
+    showToast(err.message || '切换失败');
+  } finally {
+    dailyDigestAutoToggle.disabled = false;
   }
 });
 
@@ -930,7 +1075,7 @@ digestConfigForm?.addEventListener('submit', async (e) => {
   try {
     const res = await apiFetch('/nian/api/admin/digest/config', {
       method: 'PUT',
-      body: { enabled, scope, scheduleWeekday, scheduleHour, recipientUserIds, extraRecipients },
+      body: { type: 'weekly', enabled, scope, scheduleWeekday, scheduleHour, recipientUserIds, extraRecipients },
     });
     digestState.config = res.config;
     digestState.resolvedRecipients = res.resolvedRecipients || [];
@@ -955,14 +1100,70 @@ digestConfigForm?.addEventListener('submit', async (e) => {
   }
 });
 
+dailyDigestConfigForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setMsg(dailyDigestConfigMsg, '');
+  const enabled = Boolean(dailyDigestAutoToggle?.checked);
+  const scope = getCheckedRadioValue('daily-digest-auto-scope', 'all');
+  const scheduleHour = Number(dailyDigestScheduleHour?.value ?? 9);
+  const recipientUserIds = Array.from(
+    dailyDigestAuthorRecipients?.querySelectorAll('[data-daily-digest-user-id]:checked') || []
+  ).map((el) => el.dataset.dailyDigestUserId);
+  const extraRecipients = (dailyDigestExtraRecipients?.value || '').trim();
+
+  if (dailyDigestConfigSave) {
+    dailyDigestConfigSave.disabled = true;
+    dailyDigestConfigSave.textContent = '保存中…';
+  }
+  try {
+    const res = await apiFetch('/nian/api/admin/digest/config', {
+      method: 'PUT',
+      body: { type: 'daily', enabled, scope, scheduleHour, recipientUserIds, extraRecipients },
+    });
+    digestState.dailyConfig = res.dailyConfig;
+    digestState.dailyResolvedRecipients = res.dailyResolvedRecipients || [];
+    if (res.dailyNextScheduled) digestState.dailyNextScheduled = res.dailyNextScheduled;
+    if (dailyDigestExtraRecipients) {
+      dailyDigestExtraRecipients.value = (res.dailyConfig?.extraRecipients || []).join(', ');
+    }
+    renderDailyDigestScheduleBanner();
+    setMsg(dailyDigestConfigMsg, '');
+    setDrawerOpen(dailyDigestConfigToggle, dailyDigestConfigDrawer, false, {
+      closedLabel: '详细设置',
+      openLabel: '收起',
+    });
+    showToast('日报设置已保存');
+  } catch (err) {
+    setMsg(dailyDigestConfigMsg, err.message || '保存失败', true);
+  } finally {
+    if (dailyDigestConfigSave) {
+      dailyDigestConfigSave.disabled = false;
+      dailyDigestConfigSave.textContent = '保存日报设置';
+    }
+  }
+});
+
 for (const btn of document.querySelectorAll('[data-digest-preset]')) {
   btn.addEventListener('click', () => {
     applyDigestDatePreset(btn.dataset.digestPreset);
   });
 }
 
-digestStartDate?.addEventListener('change', resetDigestSendArm);
-digestEndDate?.addEventListener('change', resetDigestSendArm);
+function syncManualTypeFromDates() {
+  const s = digestStartDate?.value || '';
+  const e = digestEndDate?.value || '';
+  if (s && e) {
+    setRadioValue('digest-manual-type', s === e ? 'daily' : 'weekly');
+  }
+  resetDigestSendArm();
+}
+
+digestStartDate?.addEventListener('change', syncManualTypeFromDates);
+digestEndDate?.addEventListener('change', syncManualTypeFromDates);
+
+for (const radio of document.querySelectorAll('input[name="digest-manual-type"]')) {
+  radio.addEventListener('change', resetDigestSendArm);
+}
 
 for (const tab of document.querySelectorAll('[data-preview-mode]')) {
   tab.addEventListener('click', () => {
@@ -983,7 +1184,8 @@ digestCopyTextBtn?.addEventListener('click', async () => {
       digestPreviewText.select();
       document.execCommand('copy');
     }
-    showToast('已复制周报纯文本');
+    const label = digestState.preview?.summary?.type === 'daily' ? '日报' : '周报';
+    showToast(`已复制${label}纯文本`);
   } catch {
     showToast('复制失败，请切换到纯文本手动复制');
   }
@@ -991,6 +1193,7 @@ digestCopyTextBtn?.addEventListener('click', async () => {
 
 digestPreviewBtn?.addEventListener('click', async () => {
   setMsg(digestManualMsg, '');
+  const type = getCheckedRadioValue('digest-manual-type', 'weekly');
   const startDate = digestStartDate?.value || '';
   const endDate = digestEndDate?.value || '';
   const scope = getCheckedRadioValue('digest-manual-scope', 'all');
@@ -1006,7 +1209,7 @@ digestPreviewBtn?.addEventListener('click', async () => {
   try {
     const res = await apiFetch('/nian/api/admin/digest/preview', {
       method: 'POST',
-      body: { startDate, endDate, scope, customNote },
+      body: { type, startDate, endDate, scope, customNote },
     });
     digestState.preview = res;
     renderDigestPreviewBox();
@@ -1026,6 +1229,9 @@ digestPreviewBtn?.addEventListener('click', async () => {
 
 digestSendBtn?.addEventListener('click', async () => {
   setMsg(digestManualMsg, '');
+  const type = getCheckedRadioValue('digest-manual-type', 'weekly');
+  const isDaily = type === 'daily';
+  const typeLabel = isDaily ? '日报' : '周报';
   const startDate = digestStartDate?.value || '';
   const endDate = digestEndDate?.value || '';
   const scope = getCheckedRadioValue('digest-manual-scope', 'all');
@@ -1037,22 +1243,27 @@ digestSendBtn?.addEventListener('click', async () => {
     return;
   }
 
+  const defaultRecList = isDaily
+    ? digestState.dailyResolvedRecipients
+    : digestState.resolvedRecipients;
   const targetSummary = manualRecipients
     ? manualRecipients
-    : digestState.resolvedRecipients?.length
-      ? `${digestState.resolvedRecipients.length} 个默认订阅邮箱`
+    : defaultRecList?.length
+      ? `${defaultRecList.length} 个${typeLabel}默认订阅邮箱`
       : '';
 
   if (!targetSummary) {
-    setMsg(digestManualMsg, '请先勾选默认订阅邮箱或填写本次收件人', true);
+    setMsg(digestManualMsg, `请先在${typeLabel}详细设置中勾选订阅邮箱或填写本次收件人`, true);
     return;
   }
+
+  const rangeDesc = startDate === endDate ? startDate : `${startDate} 至 ${endDate}`;
 
   // Calm two-step inline confirmation (no native window.confirm)
   if (Date.now() > digestState.sendArmedUntil) {
     digestState.sendArmedUntil = Date.now() + 6000;
     digestSendBtn.textContent = '确认发送';
-    setMsg(digestManualMsg, `将发送 ${startDate} 至 ${endDate} 周报给 ${targetSummary}，再次点击确认`);
+    setMsg(digestManualMsg, `将发送 ${rangeDesc} ${typeLabel}给 ${targetSummary}，再次点击确认`);
     setTimeout(() => {
       if (Date.now() >= digestState.sendArmedUntil && !digestSendBtn.dataset.busy) {
         resetDigestSendArm();
@@ -1066,7 +1277,7 @@ digestSendBtn?.addEventListener('click', async () => {
   digestSendBtn.disabled = true;
   digestSendBtn.textContent = '发送中…';
   try {
-    const body = { startDate, endDate, scope, customNote };
+    const body = { type, startDate, endDate, scope, customNote };
     if (manualRecipients) {
       body.recipients = manualRecipients;
     }
@@ -1083,10 +1294,10 @@ digestSendBtn?.addEventListener('click', async () => {
       .map((r) => (r.ok ? `✓ ${r.to}` : `✗ ${r.to}（${r.error || '失败'}）`))
       .join(' · ');
     const allOk = Boolean(res?.ok);
-    setMsg(digestManualMsg, receipt || (allOk ? '周报已发送' : '部分收件人发送失败'), !allOk);
-    showToast(allOk ? '周报已发出' : '部分收件人发送失败，请查看详情');
+    setMsg(digestManualMsg, receipt || (allOk ? `${typeLabel}已发送` : '部分收件人发送失败'), !allOk);
+    showToast(allOk ? `${typeLabel}已发出` : '部分收件人发送失败，请查看详情');
   } catch (err) {
-    setMsg(digestManualMsg, err.message || '发送周报失败', true);
+    setMsg(digestManualMsg, err.message || `发送${typeLabel}失败`, true);
   } finally {
     delete digestSendBtn.dataset.busy;
     digestSendBtn.disabled = !emailEnabled;

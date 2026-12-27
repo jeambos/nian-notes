@@ -1629,11 +1629,43 @@ html[data-theme="dark"] .disclosure-pill[aria-expanded="true"] {
 }
 
 /* Compact Auto-Digest Row */
+.digest-auto-block {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
 .digest-auto-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+}
+
+.digest-manual-radios {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.digest-type-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  border: 1px solid var(--hairline);
+  color: var(--ink-secondary);
+  background: var(--card-bg);
+}
+
+.digest-type-badge.is-daily {
+  color: #4e8f65;
+  border-color: rgba(78, 143, 101, 0.35);
+}
+
+html[data-theme="dark"] .digest-type-badge.is-daily {
+  color: #6cc28a;
+  border-color: rgba(108, 194, 138, 0.35);
 }
 
 .digest-auto-summary {

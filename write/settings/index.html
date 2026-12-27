@@ -630,6 +630,10 @@
                       <label class="field-label" for="site-digest-subject-tpl">周报邮件标题模板（变量：{siteName} {noteCount} {charCount} {rangeLabel}）</label>
                       <input id="site-digest-subject-tpl" class="text-input" type="text" maxlength="160" />
                     </div>
+                    <div class="field-group">
+                      <label class="field-label" for="site-daily-digest-subject-tpl">日报邮件标题模板（变量：{siteName} {noteCount} {charCount} {rangeLabel}）</label>
+                      <input id="site-daily-digest-subject-tpl" class="text-input" type="text" maxlength="160" />
+                    </div>
 
                     <div class="card-actions">
                       <span id="site-policy-msg" class="action-msg" role="status"></span>
@@ -641,22 +645,22 @@
             </div>
           </section>
 
-          <!-- Weekly Content Digest -->
+          <!-- Weekly & Daily Content Digest -->
           <section id="digest-section" class="settings-card">
             <header class="card-head card-head--inline">
               <div class="card-head-main">
-                <h2 class="card-title">内容周报</h2>
-                <p class="card-desc">定时自动汇总过去 7 天全部笔记并发送，亦可自定义日期手动发信</p>
+                <h2 class="card-title">周报与日报</h2>
+                <p class="card-desc">定时自动汇总并邮件推送周报或日报，亦可自定义日期手动发信</p>
               </div>
             </header>
 
             <div class="card-body">
-              <!-- Compact Auto-Digest Row: instant toggle + collapsible details -->
+              <!-- Compact Auto-Weekly Digest Row: instant toggle + collapsible details -->
               <div class="digest-auto-row">
                 <div class="digest-auto-summary">
                   <div class="digest-auto-title-line">
                     <span id="digest-status-dot" class="digest-dot is-off" aria-hidden="true"></span>
-                    <span id="digest-auto-title" class="action-row-name">每周三 10:00 自动发信</span>
+                    <span id="digest-auto-title" class="action-row-name">周报 · 每周三 10:00 自动发信</span>
                   </div>
                   <div id="digest-schedule-banner" class="digest-auto-sub" role="status">
                     正在读取周报排期……
@@ -680,7 +684,7 @@
                 </div>
               </div>
 
-              <!-- Collapsible Auto-Digest Details Drawer -->
+              <!-- Collapsible Auto-Weekly Digest Details Drawer -->
               <div id="digest-config-drawer" class="settings-drawer hidden">
                 <form id="digest-config-form" autocomplete="off">
                   <div class="field-grid-2">
@@ -699,7 +703,7 @@
                     <div class="field-group">
                       <label class="field-label" for="digest-schedule-hour">
                         <span>发送时间</span>
-                        <span class="field-hint">北京时间</span>
+                        <span class="field-hint">站点时区</span>
                       </label>
                       <select id="digest-schedule-hour" class="text-input select-input"></select>
                     </div>
@@ -749,6 +753,92 @@
                 </form>
               </div>
 
+              <!-- Compact Auto-Daily Digest Row: instant toggle + collapsible details -->
+              <div class="digest-auto-block">
+                <div class="digest-auto-row">
+                  <div class="digest-auto-summary">
+                    <div class="digest-auto-title-line">
+                      <span id="daily-digest-status-dot" class="digest-dot is-off" aria-hidden="true"></span>
+                      <span id="daily-digest-auto-title" class="action-row-name">日报 · 每日 09:00 自动发信</span>
+                    </div>
+                    <div id="daily-digest-schedule-banner" class="digest-auto-sub" role="status">
+                      正在读取日报排期……
+                    </div>
+                  </div>
+                  <div class="digest-auto-controls">
+                    <button
+                      id="daily-digest-config-toggle"
+                      type="button"
+                      class="disclosure-pill"
+                      aria-expanded="false"
+                      aria-controls="daily-digest-config-drawer"
+                    >
+                      <span class="disclosure-pill-label">详细设置</span>
+                      <span class="disclosure-chevron" aria-hidden="true">▾</span>
+                    </button>
+                    <label class="toggle-switch" aria-label="开启每日自动总结与发信" title="即时开关每日自动发信">
+                      <input id="daily-digest-auto-toggle" type="checkbox" />
+                      <span class="toggle-track" aria-hidden="true"></span>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Collapsible Auto-Daily Digest Details Drawer -->
+                <div id="daily-digest-config-drawer" class="settings-drawer hidden">
+                  <form id="daily-digest-config-form" autocomplete="off">
+                    <div class="field-group">
+                      <label class="field-label" for="daily-digest-schedule-hour">
+                        <span>每日发送时间</span>
+                        <span class="field-hint">站点时区 · 汇总前一日完整笔记</span>
+                      </label>
+                      <select id="daily-digest-schedule-hour" class="text-input select-input"></select>
+                    </div>
+
+                    <div class="field-group">
+                      <div class="field-label">
+                        <span>自动日报内容范围</span>
+                      </div>
+                      <div class="digest-scope-group" role="radiogroup" aria-label="自动日报内容范围">
+                        <label class="digest-scope-option">
+                          <input type="radio" name="daily-digest-auto-scope" value="all" checked />
+                          <span>全部内容（含仅登录可见）</span>
+                        </label>
+                        <label class="digest-scope-option">
+                          <input type="radio" name="daily-digest-auto-scope" value="public" />
+                          <span>仅广场公开内容</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div class="field-group">
+                      <div class="field-label">
+                        <span>订阅收件人（站内作者）</span>
+                        <span class="field-hint">勾选已设置预留邮箱的作者</span>
+                      </div>
+                      <div id="daily-digest-author-recipients" class="digest-recipient-chips"></div>
+                    </div>
+
+                    <div class="field-group">
+                      <label class="field-label" for="daily-digest-extra-recipients">
+                        <span>额外订阅邮箱</span>
+                        <span class="field-hint">选填 · 逗号或换行分隔</span>
+                      </label>
+                      <input
+                        id="daily-digest-extra-recipients"
+                        class="text-input"
+                        type="text"
+                        placeholder="如 reader@example.com, friend@qq.com"
+                      />
+                    </div>
+
+                    <div class="card-actions">
+                      <span id="daily-digest-config-msg" class="action-msg" role="status"></span>
+                      <button id="daily-digest-config-save" class="btn-primary" type="submit">保存日报设置</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+
               <!-- Collapsible Manual Summary & Send -->
               <div class="drawer-section">
                 <button
@@ -765,6 +855,8 @@
                   <div class="digest-block-head">
                     <span class="field-hint">选择任意起止日期生成预览或立即发信</span>
                     <div class="digest-presets" role="group" aria-label="快捷日期范围">
+                      <button type="button" class="digest-preset-btn" data-digest-preset="yesterday">昨日</button>
+                      <button type="button" class="digest-preset-btn" data-digest-preset="today">今日</button>
                       <button type="button" class="digest-preset-btn" data-digest-preset="last7">近 7 天</button>
                       <button type="button" class="digest-preset-btn" data-digest-preset="lastCycle">上一周期</button>
                       <button type="button" class="digest-preset-btn" data-digest-preset="thisMonth">本月</button>
@@ -783,15 +875,28 @@
                   </div>
 
                   <div class="digest-manual-meta-row">
-                    <div class="digest-scope-group" role="radiogroup" aria-label="本次汇总范围">
-                      <label class="digest-scope-option">
-                        <input type="radio" name="digest-manual-scope" value="all" checked />
-                        <span>全部内容</span>
-                      </label>
-                      <label class="digest-scope-option">
-                        <input type="radio" name="digest-manual-scope" value="public" />
-                        <span>仅广场公开</span>
-                      </label>
+                    <div class="digest-manual-radios">
+                      <div class="digest-scope-group" role="radiogroup" aria-label="本次汇总版式">
+                        <label class="digest-scope-option">
+                          <input type="radio" name="digest-manual-type" value="weekly" checked />
+                          <span>周报</span>
+                        </label>
+                        <label class="digest-scope-option">
+                          <input type="radio" name="digest-manual-type" value="daily" />
+                          <span>日报</span>
+                        </label>
+                      </div>
+
+                      <div class="digest-scope-group" role="radiogroup" aria-label="本次汇总范围">
+                        <label class="digest-scope-option">
+                          <input type="radio" name="digest-manual-scope" value="all" checked />
+                          <span>全部内容</span>
+                        </label>
+                        <label class="digest-scope-option">
+                          <input type="radio" name="digest-manual-scope" value="public" />
+                          <span>仅广场公开</span>
+                        </label>
+                      </div>
                     </div>
 
                     <button
@@ -824,7 +929,7 @@
                     <div class="field-group field-group--last">
                       <label class="field-label" for="digest-manual-recipients">
                         <span>临时指定收件人</span>
-                        <span class="field-hint">留空则发往默认订阅名单</span>
+                        <span class="field-hint">留空则发往对应周报/日报默认订阅名单</span>
                       </label>
                       <input
                         id="digest-manual-recipients"
@@ -862,14 +967,14 @@
                     <iframe
                       id="digest-preview-frame"
                       class="digest-preview-frame"
-                      title="周报邮件 HTML 预览"
+                      title="周报与日报邮件 HTML 预览"
                       sandbox="allow-popups allow-popups-to-escape-sandbox"
                     ></iframe>
                     <textarea
                       id="digest-preview-text"
                       class="digest-preview-text hidden"
                       readonly
-                      aria-label="周报纯文本预览"
+                      aria-label="周报与日报纯文本预览"
                     ></textarea>
                   </div>
                 </div>
@@ -892,7 +997,7 @@
                 </button>
                 <div id="digest-history-drawer" class="drawer-row-body hidden">
                   <ul id="digest-history-list" class="digest-history-list">
-                    <li class="digest-history-empty">暂无周报发送记录</li>
+                    <li class="digest-history-empty">暂无发送记录</li>
                   </ul>
                 </div>
               </div>

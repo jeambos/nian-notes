@@ -235,8 +235,15 @@ export function normalizeSiteConfig(raw = {}) {
         digest.subjectTemplate,
         '你没来的这一周，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你'
       ),
+      dailySubjectTemplate: cleanStr(
+        digest.dailySubjectTemplate,
+        '{rangeLabel}，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你'
+      ),
       epigraphs: Array.isArray(digest.epigraphs)
         ? digest.epigraphs.map((s) => cleanStr(s, '')).filter(Boolean)
+        : [],
+      dailyEpigraphs: Array.isArray(digest.dailyEpigraphs)
+        ? digest.dailyEpigraphs.map((s) => cleanStr(s, '')).filter(Boolean)
         : [],
     },
     auth: {

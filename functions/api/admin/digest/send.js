@@ -3,6 +3,7 @@ import {
   dispatchWeeklyDigest,
   getDigestConfig,
   listWeeklyReportHistory,
+  normalizeDigestType,
   resolveConfigRecipients,
 } from '../../../_lib/digest.js';
 import { isEmailConfigured } from '../../../_lib/email.js';
@@ -16,7 +17,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: '未登录或登录已过期' }, 401);
   }
   if (auth.user.role !== 'admin') {
-    return jsonResponse({ error: '仅管理员可发送内容周报' }, 403);
+    return jsonResponse({ error: '仅管理员可发送周报或日报' }, 403);
   }
   if (!isEmailConfigured(env)) {
     return jsonResponse({ error: '服务端尚未配置 RESEND_API_KEY 密钥' }, 400);
@@ -29,6 +30,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: '请求格式无效' }, 400);
   }
 
+  const type = normalizeDigestType(body?.type);
   const startDate = String(body?.startDate || '').trim();
   const endDate = String(body?.endDate || '').trim();
   const scope = body?.scope === 'public' ? 'public' : 'all';
@@ -36,7 +38,7 @@ export async function onRequestPost(context) {
 
   let recipients = body?.recipients;
   if (recipients === undefined || recipients === null) {
-    const { config, users } = await getDigestConfig(env.DB);
+    const { config, users } = await getDigestConfig(env.DB, type);
     recipients = resolveConfigRecipients(config, users);
   }
 
@@ -46,6 +48,7 @@ export async function onRequestPost(context) {
     const origin = getSiteOrigin(env, request, liveCfg);
 
     const result = await dispatchWeeklyDigest(env, {
+      type,
       startDate,
       endDate,
       scope,
@@ -57,11 +60,12 @@ export async function onRequestPost(context) {
       brandHost: getDigestBrandHost(env, request, liveCfg),
     });
 
-    const history = await listWeeklyReportHistory(env.DB, 12);
+    const history = await listWeeklyReportHistory(env.DB, 20);
 
     return jsonResponse(
       {
         ok: result.ok,
+        type,
         summary: result.digest.summary,
         subject: result.digest.subject,
         results: result.results,
@@ -71,6 +75,6 @@ export async function onRequestPost(context) {
       result.ok ? 200 : 207
     );
   } catch (err) {
-    return jsonResponse({ error: err?.message || '发送周报失败' }, 400);
+    return jsonResponse({ error: err?.message || `发送${type === 'daily' ? '日报' : '周报'}失败` }, 400);
   }
 }

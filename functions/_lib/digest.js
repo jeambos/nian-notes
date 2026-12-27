@@ -18,7 +18,16 @@ import {
 import { isTableDelimiterLineServer, parseNoteBlocksServer } from './ssr-render.js';
 
 export const DIGEST_CONFIG_KEY = 'weekly_digest_config';
+export const DAILY_DIGEST_CONFIG_KEY = 'daily_digest_config';
 export const DEFAULT_SITE_ORIGIN = getSiteOrigin();
+
+export function normalizeDigestType(val) {
+  return val === 'daily' ? 'daily' : 'weekly';
+}
+
+function getDigestConfigKey(type = 'weekly') {
+  return normalizeDigestType(type) === 'daily' ? DAILY_DIGEST_CONFIG_KEY : DIGEST_CONFIG_KEY;
+}
 
 function getLiveTzOffsetMs() {
   return getTimezoneOffsetMs(getCachedRuntimeSiteConfig());
@@ -36,6 +45,17 @@ const DEFAULT_EPIGRAPHS =
         '你没来的这几天，纸页又悄悄长厚了一点。风停的时候，坐下来读一读吧。',
         '有些话当时记下，过几天再看会有新的温度。这一周的笔迹，都在这里等你。',
         '把这一周散落的念头折进一封信里寄给你，愿你读到时，心里也亮起一点暖意。',
+      ];
+
+const DEFAULT_DAILY_EPIGRAPHS =
+  Array.isArray(SITE_CONFIG.digest.dailyEpigraphs) && SITE_CONFIG.digest.dailyEpigraphs.length > 0
+    ? SITE_CONFIG.digest.dailyEpigraphs
+    : [
+        '这一天落下的字句，我都替你轻轻收好了。闲下来的时候，慢慢翻看吧。',
+        '日子一页页翻过，好在今天的念头留在了纸上。愿这几行字，给你一点安静的陪伴。',
+        '把这一日散落的思绪折进信里寄给你，愿你读到时，心里也亮起一点暖意。',
+        '有些话写下时还带着温度，隔日再看，或许会生出新的回响。',
+        '窗外夜色沉静，纸页又添了新墨。坐下来，读一读这一天的笔迹吧。',
       ];
 
 const COLOR_MAP = new Map(AUTHOR_COLORS.map((c) => [c.id, c]));
@@ -161,6 +181,7 @@ export function getDateRangeBoundsUtc(startDate, endDate) {
 
 export const DEFAULT_SCHEDULE_WEEKDAY = 3; // 3 = Wednesday (0=Sun..6=Sat)
 export const DEFAULT_SCHEDULE_HOUR = 10; // 10:00 Beijing Time (UTC+8)
+export const DEFAULT_DAILY_SCHEDULE_HOUR = 9; // 09:00 Beijing Time (UTC+8)
 
 export function normalizeScheduleWeekday(val, fallback = DEFAULT_SCHEDULE_WEEKDAY) {
   const n = Number(val);
@@ -236,6 +257,62 @@ export function computeNextScheduledPreview(
     startDate: shiftDateKey(sendDate, -7),
     endDate: shiftDateKey(sendDate, -1),
     dayCount: 7,
+  };
+}
+
+/**
+ * Computes the scheduled daily digest window for an hourly Cron execution at `nowMs`.
+ * Fires ONLY when Beijing hour matches the configured daily scheduleHour.
+ * Always reads the preceding full Beijing calendar day: [today - 1, today - 1].
+ */
+export function computeDailyScheduledWindow(
+  nowMs = Date.now(),
+  { hour = DEFAULT_DAILY_SCHEDULE_HOUR } = {}
+) {
+  const targetHour = normalizeScheduleHour(hour, DEFAULT_DAILY_SCHEDULE_HOUR);
+  const clock = getBeijingClock(nowMs);
+  const targetDate = shiftDateKey(clock.dateKey, -1);
+  if (clock.hour !== targetHour) {
+    return {
+      shouldRun: false,
+      reason: 'not_scheduled_slot',
+      sendDate: clock.dateKey,
+      startDate: targetDate,
+      endDate: targetDate,
+      dayCount: 1,
+    };
+  }
+  return {
+    shouldRun: true,
+    sendDate: clock.dateKey,
+    startDate: targetDate,
+    endDate: targetDate,
+    dayCount: 1,
+  };
+}
+
+/**
+ * Computes the upcoming configured Beijing daily automatic send date
+ * and its 1-day reading window (previous calendar day).
+ */
+export function computeNextDailyScheduledPreview(
+  nowMs = Date.now(),
+  { hour = DEFAULT_DAILY_SCHEDULE_HOUR } = {}
+) {
+  const targetHour = normalizeScheduleHour(hour, DEFAULT_DAILY_SCHEDULE_HOUR);
+  const clock = getBeijingClock(nowMs);
+  const delta = clock.hour >= targetHour ? 1 : 0;
+  const sendDate = shiftDateKey(clock.dateKey, delta);
+  const sendParsed = parseDateKey(sendDate);
+  const targetDate = shiftDateKey(sendDate, -1);
+  return {
+    sendDate,
+    sendTime: formatHourLabel(targetHour),
+    weekday: getWeekdayName(sendParsed ? sendParsed.dow : clock.dow),
+    hour: targetHour,
+    startDate: targetDate,
+    endDate: targetDate,
+    dayCount: 1,
   };
 }
 
@@ -441,9 +518,11 @@ export function normalizeEmailList(input) {
   return { valid, invalid };
 }
 
-export async function getDigestConfig(db) {
+export async function getDigestConfig(db, type = 'weekly') {
+  const digestType = normalizeDigestType(type);
+  const configKey = getDigestConfigKey(digestType);
   const [configRow, usersRes, emailMap] = await Promise.all([
-    db.prepare('SELECT value FROM app_config WHERE key = ?1').bind(DIGEST_CONFIG_KEY).first(),
+    db.prepare('SELECT value FROM app_config WHERE key = ?1').bind(configKey).first(),
     db
       .prepare(
         'SELECT id, username, display_name, color, role FROM users ORDER BY created_at ASC, id ASC'
@@ -482,6 +561,18 @@ export async function getDigestConfig(db) {
 
   const { valid: extraRecipients } = normalizeEmailList(parsed?.extraRecipients || []);
 
+  if (digestType === 'daily') {
+    const config = {
+      enabled: parsed && typeof parsed.enabled === 'boolean' ? parsed.enabled : false,
+      scope: parsed?.scope === 'public' ? 'public' : 'all',
+      scheduleHour: normalizeScheduleHour(parsed?.scheduleHour, DEFAULT_DAILY_SCHEDULE_HOUR),
+      recipientsConfigured,
+      recipientUserIds,
+      extraRecipients,
+    };
+    return { config, users };
+  }
+
   const config = {
     enabled: parsed && typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
     scope: parsed?.scope === 'public' ? 'public' : 'all',
@@ -508,8 +599,10 @@ export function resolveConfigRecipients(config, users) {
   return normalizeEmailList(combined).valid;
 }
 
-export async function saveDigestConfig(db, nextPartial) {
-  const { config: current, users } = await getDigestConfig(db);
+export async function saveDigestConfig(db, nextPartial, type = 'weekly') {
+  const digestType = normalizeDigestType(type);
+  const configKey = getDigestConfigKey(digestType);
+  const { config: current, users } = await getDigestConfig(db, digestType);
   const validUserIdSet = new Set(users.filter((u) => u.email).map((u) => u.id));
 
   const enabled =
@@ -520,10 +613,6 @@ export async function saveDigestConfig(db, nextPartial) {
       : nextPartial?.scope === 'all'
         ? 'all'
         : current.scope;
-  const scheduleWeekday =
-    nextPartial?.scheduleWeekday !== undefined
-      ? normalizeScheduleWeekday(nextPartial.scheduleWeekday, current.scheduleWeekday)
-      : current.scheduleWeekday;
   const scheduleHour =
     nextPartial?.scheduleHour !== undefined
       ? normalizeScheduleHour(nextPartial.scheduleHour, current.scheduleHour)
@@ -548,30 +637,44 @@ export async function saveDigestConfig(db, nextPartial) {
     recipientsConfigured = true;
   }
 
-  const saved = {
-    enabled,
-    scope,
-    scheduleWeekday,
-    scheduleHour,
-    recipientsConfigured,
-    recipientUserIds,
-    extraRecipients,
-    updatedAt: Date.now(),
-  };
+  const saved =
+    digestType === 'daily'
+      ? {
+          enabled,
+          scope,
+          scheduleHour,
+          recipientsConfigured,
+          recipientUserIds,
+          extraRecipients,
+          updatedAt: Date.now(),
+        }
+      : {
+          enabled,
+          scope,
+          scheduleWeekday:
+            nextPartial?.scheduleWeekday !== undefined
+              ? normalizeScheduleWeekday(nextPartial.scheduleWeekday, current.scheduleWeekday)
+              : current.scheduleWeekday,
+          scheduleHour,
+          recipientsConfigured,
+          recipientUserIds,
+          extraRecipients,
+          updatedAt: Date.now(),
+        };
 
   await db
     .prepare(
       `INSERT INTO app_config (key, value) VALUES (?1, ?2)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`
     )
-    .bind(DIGEST_CONFIG_KEY, JSON.stringify(saved))
+    .bind(configKey, JSON.stringify(saved))
     .run();
 
   return { config: saved, users };
 }
 
-export async function listWeeklyReportHistory(db, limit = 12) {
-  const safeLimit = Math.max(1, Math.min(30, Number(limit) || 12));
+export async function listWeeklyReportHistory(db, limit = 20) {
+  const safeLimit = Math.max(1, Math.min(30, Number(limit) || 20));
   const { results } = await db
     .prepare(
       `SELECT id, mode, start_date, end_date, scope, subject, note_count, char_count,
@@ -591,9 +694,14 @@ export async function listWeeklyReportHistory(db, limit = 12) {
     } catch {
       recipients = [];
     }
+    const rawMode = String(row.mode || 'manual');
+    const type = rawMode === 'daily_auto' || rawMode === 'daily_manual' ? 'daily' : 'weekly';
+    const mode = rawMode === 'auto' || rawMode === 'daily_auto' ? 'auto' : 'manual';
     return {
       id: row.id,
-      mode: row.mode,
+      type,
+      mode,
+      rawMode,
       startDate: row.start_date,
       endDate: row.end_date,
       scope: row.scope || 'all',
@@ -611,6 +719,7 @@ export async function listWeeklyReportHistory(db, limit = 12) {
 export async function buildWeeklyDigest(
   db,
   {
+    type = 'weekly',
     startDate,
     endDate,
     scope = 'all',
@@ -623,6 +732,8 @@ export async function buildWeeklyDigest(
     epigraphs = null,
   } = {}
 ) {
+  const digestType = normalizeDigestType(type);
+  const isDaily = digestType === 'daily';
   const range = getDateRangeBoundsUtc(startDate, endDate);
   if (range.error) {
     throw new Error(range.error);
@@ -813,6 +924,7 @@ export async function buildWeeklyDigest(
   const activeDays = dailyAll.filter((d) => d.count > 0).length;
   const maxDailyChars = dailyAll.reduce((m, d) => Math.max(m, d.charCount), 0);
 
+  const singleDaySummary = isDaily || range.dayCount === 1;
   const authors = Array.from(authorMap.values())
     .map((a) => ({
       id: a.id,
@@ -824,13 +936,16 @@ export async function buildWeeklyDigest(
       noteCount: a.noteCount,
       charCount: a.charCount,
       url: a.url,
-      summaryLine: `${a.name}写了${a.activeDateSet.size}天，贡献了${a.noteCount}条笔记，共${a.charCount}字。`,
+      summaryLine: singleDaySummary
+        ? `${a.name}写下了${a.noteCount}条笔记，共${a.charCount}字。`
+        : `${a.name}写了${a.activeDateSet.size}天，贡献了${a.noteCount}条笔记，共${a.charCount}字。`,
     }))
     .sort((a, b) => b.charCount - a.charCount || b.noteCount - a.noteCount);
 
   const activeDayGroups = dailyAll.filter((d) => d.notes.length > 0);
 
   const summary = {
+    type: digestType,
     startDate: range.startDate,
     endDate: range.endDate,
     rangeLabel: formatShortDateRange(range.startDate, range.endDate),
@@ -849,13 +964,18 @@ export async function buildWeeklyDigest(
   const activeEpigraphs =
     Array.isArray(epigraphs) && epigraphs.length
       ? epigraphs
-      : liveCfg.digest.epigraphs.length
-        ? liveCfg.digest.epigraphs
-        : DEFAULT_EPIGRAPHS;
+      : isDaily
+        ? liveCfg.digest.dailyEpigraphs?.length
+          ? liveCfg.digest.dailyEpigraphs
+          : DEFAULT_DAILY_EPIGRAPHS
+        : liveCfg.digest.epigraphs.length
+          ? liveCfg.digest.epigraphs
+          : DEFAULT_EPIGRAPHS;
   const pickEpigraph = (dateStr) => {
     const parsed = parseDateKey(dateStr);
+    const stepMs = isDaily ? DAY_MS : 7 * DAY_MS;
     const idx = parsed
-      ? Math.abs(Math.floor(parsed.utcMs / (7 * DAY_MS))) % activeEpigraphs.length
+      ? Math.abs(Math.floor(parsed.utcMs / stepMs)) % activeEpigraphs.length
       : 0;
     return activeEpigraphs[idx];
   };
@@ -884,8 +1004,14 @@ export async function buildWeeklyDigest(
         ? `${cleanOrigin}${rawIcon.startsWith('/') ? '' : '/'}${rawIcon}`
         : resolveSiteAssetUrl(rawIcon));
   const rawSubjectTpl =
-    String(subjectTemplate || liveCfg.digest.subjectTemplate || '').trim() ||
-    '你没来的这一周，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你';
+    String(
+      subjectTemplate ||
+        (isDaily ? liveCfg.digest.dailySubjectTemplate : liveCfg.digest.subjectTemplate) ||
+        ''
+    ).trim() ||
+    (isDaily
+      ? '{rangeLabel}，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你'
+      : '你没来的这一周，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你');
   const subject = formatSiteTemplate(rawSubjectTpl, {
     siteName: effectiveSiteName,
     noteCount: summary.noteCount,
@@ -940,6 +1066,7 @@ export async function buildWeeklyDigest(
 }
 
 function renderDigestPlainText({ summary, authors, daily, dayGroups, epigraph, origin }) {
+  const isDaily = summary.type === 'daily';
   const lines = [];
 
   // Keep author summary line(s) at the very top so email clients show it in inbox preview
@@ -948,7 +1075,11 @@ function renderDigestPlainText({ summary, authors, daily, dayGroups, epigraph, o
       lines.push(a.summaryLine);
     }
   } else {
-    lines.push(`${summary.rangeLabel}（共 ${summary.dayCount} 天）暂未留下新的笔记。`);
+    lines.push(
+      summary.dayCount === 1
+        ? `${summary.rangeLabel}暂未留下新的笔记。`
+        : `${summary.rangeLabel}（共 ${summary.dayCount} 天）暂未留下新的笔记。`
+    );
   }
 
   lines.push('');
@@ -963,7 +1094,7 @@ function renderDigestPlainText({ summary, authors, daily, dayGroups, epigraph, o
   }
 
   const activeDaily = daily.filter((d) => d.charCount > 0);
-  if (activeDaily.length) {
+  if (daily.length > 1 && activeDaily.length) {
     lines.push('');
     lines.push('【每日笔迹节奏（字数）】');
     for (const d of activeDaily) {
@@ -972,7 +1103,7 @@ function renderDigestPlainText({ summary, authors, daily, dayGroups, epigraph, o
   }
 
   lines.push('');
-  lines.push('【本周笔记】');
+  lines.push(isDaily ? '【本日笔记】' : '【本周笔记】');
   for (const day of dayGroups) {
     lines.push('');
     lines.push(`=== ${formatDateDots(day.date)} ${day.weekday}（${day.count}条 · ${day.charCount}字） ===`);
@@ -1015,9 +1146,19 @@ function renderDigestEmailHtml({
   iconUrl = '',
   subject = '',
 }) {
+  const isDaily = summary.type === 'daily';
+  const digestBadgeLabel = isDaily ? '日报' : '周报';
+  const mastheadDateLabel =
+    summary.dayCount === 1 && daily[0]?.weekday
+      ? `${summary.rangeLabel} · ${daily[0].weekday}`
+      : summary.rangeLabel;
   const summaryLines = authors.length
     ? authors.map((a) => a.summaryLine)
-    : [`${summary.rangeLabel}（共 ${summary.dayCount} 天）暂未留下新的笔记。`];
+    : [
+        summary.dayCount === 1
+          ? `${summary.rangeLabel}暂未留下新的笔记。`
+          : `${summary.rangeLabel}（共 ${summary.dayCount} 天）暂未留下新的笔记。`,
+      ];
 
   const preheaderText = summaryLines.join(' ');
   const preheaderPad = '&zwnj;&nbsp;'.repeat(48);
@@ -1035,9 +1176,9 @@ function renderDigestEmailHtml({
         .join('')
     : `<div style="font-size:14.5px;line-height:1.75;color:#6c665d;">${escapeHtml(summaryLines[0])}</div>`;
 
-  // Daily rhythm chart by character count (字数)
+  // Daily rhythm chart by character count (字数) — shown only for multi-day ranges
   let dailyHtml = '';
-  if (daily.length && summary.noteCount > 0) {
+  if (daily.length > 1 && summary.noteCount > 0) {
     if (daily.length <= 14) {
       const cells = daily
         .map((d) => {
@@ -1185,7 +1326,7 @@ function renderDigestEmailHtml({
         <tr>
           <td style="padding:4px 0 22px 0;">
             <div style="padding:28px 20px;text-align:center;background:#fdfcf9;border:1px solid #eae5da;border-radius:12px;font-size:14.5px;color:#8e887f;">
-              这一周期内暂未留下新的笔记。
+              ${isDaily ? '这一天暂未留下新的笔记。' : '这一周期内暂未留下新的笔记。'}
             </div>
           </td>
         </tr>
@@ -1225,10 +1366,10 @@ function renderDigestEmailHtml({
                   </td>
                   <td valign="middle" style="padding:0;">
                     <div style="font-family:'Songti SC','Noto Serif SC',Georgia,serif;font-size:19px;font-weight:600;line-height:1.25;color:#2a2825;letter-spacing:0.04em;">
-                      <a href="${escapeHtml(origin)}/nian" style="color:#2a2825;text-decoration:none;">${escapeHtml(siteName)}</a><span style="font-size:12.5px;font-weight:400;color:#b47047;margin-left:8px;letter-spacing:0.1em;">周报</span>
+                      <a href="${escapeHtml(origin)}/nian" style="color:#2a2825;text-decoration:none;">${escapeHtml(siteName)}</a><span style="font-size:12.5px;font-weight:400;color:#b47047;margin-left:8px;letter-spacing:0.1em;">${escapeHtml(digestBadgeLabel)}</span>
                     </div>
                     <div style="margin-top:3px;font-size:12px;line-height:1.4;color:#8e887f;font-variant-numeric:tabular-nums;">
-                      ${escapeHtml(summary.rangeLabel)}
+                      ${escapeHtml(mastheadDateLabel)}
                     </div>
                   </td>
                   <td align="right" valign="middle" style="padding:0;font-size:11.5px;color:#aba49a;white-space:nowrap;">
@@ -1314,9 +1455,15 @@ async function insertWeeklyReportLog(
     )
     .run();
 
+  const rawMode = String(mode || 'manual');
+  const type = rawMode === 'daily_auto' || rawMode === 'daily_manual' ? 'daily' : 'weekly';
+  const normalizedMode = rawMode === 'auto' || rawMode === 'daily_auto' ? 'auto' : 'manual';
+
   return {
     id: res?.meta?.last_row_id || null,
-    mode,
+    type,
+    mode: normalizedMode,
+    rawMode,
     startDate,
     endDate,
     scope,
@@ -1333,6 +1480,7 @@ async function insertWeeklyReportLog(
 export async function dispatchWeeklyDigest(
   env,
   {
+    type = 'weekly',
     startDate,
     endDate,
     scope = 'all',
@@ -1344,12 +1492,23 @@ export async function dispatchWeeklyDigest(
     brandHost = '',
   }
 ) {
+  const digestType = normalizeDigestType(type);
+  const isDaily = digestType === 'daily';
+  const dbMode = isDaily
+    ? mode === 'auto'
+      ? 'daily_auto'
+      : 'daily_manual'
+    : mode === 'auto'
+      ? 'auto'
+      : 'manual';
+
   const siteSnap = await getRuntimeSiteSettings(env);
   const liveCfg = siteSnap.config;
   origin = origin || getSiteOrigin(env, null, liveCfg);
   siteName = siteName || getSiteName(env, liveCfg);
   brandHost = brandHost || getDigestBrandHost(env, null, liveCfg);
   const digest = await buildWeeklyDigest(env.DB, {
+    type: digestType,
     startDate,
     endDate,
     scope,
@@ -1362,7 +1521,7 @@ export async function dispatchWeeklyDigest(
   if (digest.summary.noteCount === 0) {
     if (mode === 'auto') {
       const report = await insertWeeklyReportLog(env.DB, {
-        mode,
+        mode: dbMode,
         startDate: digest.summary.startDate,
         endDate: digest.summary.endDate,
         scope: digest.summary.scope,
@@ -1371,7 +1530,7 @@ export async function dispatchWeeklyDigest(
         charCount: 0,
         recipients: [],
         status: 'skipped',
-        errorMessage: '本周期无新增笔记，已自动跳过发信',
+        errorMessage: isDaily ? '本日无新增笔记，已自动跳过发信' : '本周期无新增笔记，已自动跳过发信',
       });
       return { ok: true, skipped: true, reason: 'empty', digest, results: [], report };
     }
@@ -1385,7 +1544,7 @@ export async function dispatchWeeklyDigest(
   if (!validRecipients.length) {
     if (mode === 'auto') {
       const report = await insertWeeklyReportLog(env.DB, {
-        mode,
+        mode: dbMode,
         startDate: digest.summary.startDate,
         endDate: digest.summary.endDate,
         scope: digest.summary.scope,
@@ -1432,7 +1591,7 @@ export async function dispatchWeeklyDigest(
     .join('; ');
 
   const report = await insertWeeklyReportLog(env.DB, {
-    mode,
+    mode: dbMode,
     startDate: digest.summary.startDate,
     endDate: digest.summary.endDate,
     scope: digest.summary.scope,
@@ -1453,13 +1612,16 @@ export async function dispatchWeeklyDigest(
   };
 }
 
+export const buildDigest = buildWeeklyDigest;
+export const dispatchDigest = dispatchWeeklyDigest;
+
 export async function runScheduledWeeklyDigest(env, { scheduledTime = Date.now() } = {}) {
   if (!env?.DB) return { ok: false, reason: 'missing_db' };
 
   // Warm runtime site settings first so timezone & branding reflect latest admin edits
   await getRuntimeSiteSettings(env);
 
-  const { config, users } = await getDigestConfig(env.DB);
+  const { config, users } = await getDigestConfig(env.DB, 'weekly');
   if (!config.enabled) {
     return { ok: true, skipped: true, reason: 'disabled' };
   }
@@ -1490,10 +1652,83 @@ export async function runScheduledWeeklyDigest(env, { scheduledTime = Date.now()
 
   const recipients = resolveConfigRecipients(config, users);
   return dispatchWeeklyDigest(env, {
+    type: 'weekly',
     startDate: win.startDate,
     endDate: win.endDate,
     scope: config.scope,
     recipients,
     mode: 'auto',
   });
+}
+
+export async function runScheduledDailyDigest(env, { scheduledTime = Date.now() } = {}) {
+  if (!env?.DB) return { ok: false, reason: 'missing_db' };
+
+  // Warm runtime site settings first so timezone & branding reflect latest admin edits
+  await getRuntimeSiteSettings(env);
+
+  const { config, users } = await getDigestConfig(env.DB, 'daily');
+  if (!config.enabled) {
+    return { ok: true, skipped: true, reason: 'disabled' };
+  }
+
+  const win = computeDailyScheduledWindow(scheduledTime, {
+    hour: config.scheduleHour,
+  });
+  if (!win.shouldRun) {
+    return { ok: true, skipped: true, reason: win.reason, window: win };
+  }
+
+  // Idempotency guard: never auto-send the same scheduled daily report twice
+  const existing = await env.DB.prepare(
+    `SELECT id FROM weekly_reports
+     WHERE mode = 'daily_auto'
+       AND start_date = ?1
+       AND end_date = ?2
+       AND status IN ('sent', 'partial', 'skipped')
+     LIMIT 1`
+  )
+    .bind(win.startDate, win.endDate)
+    .first();
+
+  if (existing?.id) {
+    return { ok: true, skipped: true, reason: 'already_processed', window: win };
+  }
+
+  const recipients = resolveConfigRecipients(config, users);
+  return dispatchWeeklyDigest(env, {
+    type: 'daily',
+    startDate: win.startDate,
+    endDate: win.endDate,
+    scope: config.scope,
+    recipients,
+    mode: 'auto',
+  });
+}
+
+export async function runScheduledDigests(env, { scheduledTime = Date.now() } = {}) {
+  let weekly = null;
+  let daily = null;
+  let weeklyError = null;
+  let dailyError = null;
+
+  try {
+    weekly = await runScheduledWeeklyDigest(env, { scheduledTime });
+  } catch (err) {
+    weeklyError = err;
+  }
+
+  try {
+    daily = await runScheduledDailyDigest(env, { scheduledTime });
+  } catch (err) {
+    dailyError = err;
+  }
+
+  return {
+    ok: !weeklyError && !dailyError,
+    weekly,
+    daily,
+    weeklyError,
+    dailyError,
+  };
 }

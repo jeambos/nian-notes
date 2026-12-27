@@ -19,8 +19,10 @@ export async function onRequestGet(context) {
     site: buildPublicSiteConfigPayload(snapshot),
     digest: {
       subjectTemplate: snapshot.config.digest.subjectTemplate,
+      dailySubjectTemplate: snapshot.config.digest.dailySubjectTemplate,
       brandHost: snapshot.config.digest.brandHost,
       epigraphs: snapshot.config.digest.epigraphs,
+      dailyEpigraphs: snapshot.config.digest.dailyEpigraphs,
     },
     assets: snapshot.assets,
   });
@@ -53,8 +55,10 @@ export async function onRequestPut(context) {
       site: buildPublicSiteConfigPayload(snapshot),
       digest: {
         subjectTemplate: snapshot.config.digest.subjectTemplate,
+        dailySubjectTemplate: snapshot.config.digest.dailySubjectTemplate,
         brandHost: snapshot.config.digest.brandHost,
         epigraphs: snapshot.config.digest.epigraphs,
+        dailyEpigraphs: snapshot.config.digest.dailyEpigraphs,
       },
       assets: snapshot.assets,
     });

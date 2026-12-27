@@ -379,6 +379,7 @@ export function initAdminSiteControls({ showToast }) {
   const guestDescInput = document.getElementById('site-guest-desc');
   const footerCustomTextInput = document.getElementById('site-footer-custom-text');
   const digestSubjectTplInput = document.getElementById('site-digest-subject-tpl');
+  const dailyDigestSubjectTplInput = document.getElementById('site-daily-digest-subject-tpl');
 
   const inviteNoteInput = document.getElementById('invite-note-input');
   const inviteHoursSelect = document.getElementById('invite-hours-select');
@@ -422,6 +423,9 @@ export function initAdminSiteControls({ showToast }) {
     if (footerCustomTextInput) footerCustomTextInput.value = adminSite.footer?.customText || '';
     if (digestSubjectTplInput) {
       digestSubjectTplInput.value = adminDigest?.subjectTemplate || '';
+    }
+    if (dailyDigestSubjectTplInput) {
+      dailyDigestSubjectTplInput.value = adminDigest?.dailySubjectTemplate || '';
     }
   }
 
@@ -859,6 +863,7 @@ export function initAdminSiteControls({ showToast }) {
         },
         digest: {
           subjectTemplate: digestSubjectTplInput?.value.trim() || '',
+          dailySubjectTemplate: dailyDigestSubjectTplInput?.value.trim() || '',
         },
       },
       policyMsg,

@@ -113,14 +113,18 @@ export default {
     signature: '—— {siteName}',
   },
 
-  // 周报邮件配置
+  // 周报与日报邮件配置
   digest: {
-    // 周报抬头右侧展示的品牌域名（留空时自动使用站点域名）
+    // 抬头右侧展示的品牌域名（留空时自动使用站点域名）
     brandHost: '',
     // 周报邮件标题模板（变量：{siteName}、{noteCount}、{charCount}、{rangeLabel}）
     subjectTemplate: '你没来的这一周，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你',
+    // 日报邮件标题模板（变量：{siteName}、{noteCount}、{charCount}、{rangeLabel}）
+    dailySubjectTemplate: '{rangeLabel}，有{noteCount}条，共{charCount}字笔记在「{siteName}」等着你',
     // 自定义周报卷首语数组；留空数组则使用内置默认卷首语
     epigraphs: [],
+    // 自定义日报卷首语数组；留空数组则使用内置默认卷首语
+    dailyEpigraphs: [],
   },
 
   // 鉴权、小圈子上限与注册默认值（可在后台「站点外观与策略」实时调整）

@@ -346,11 +346,20 @@ export function sanitizeAdminSiteSettingsPatch(body = {}) {
     if (typeof body.digest.subjectTemplate === 'string') {
       d.subjectTemplate = body.digest.subjectTemplate.trim().slice(0, 160);
     }
+    if (typeof body.digest.dailySubjectTemplate === 'string') {
+      d.dailySubjectTemplate = body.digest.dailySubjectTemplate.trim().slice(0, 160);
+    }
     if (typeof body.digest.brandHost === 'string') {
       d.brandHost = body.digest.brandHost.trim().slice(0, 80);
     }
     if (Array.isArray(body.digest.epigraphs)) {
       d.epigraphs = body.digest.epigraphs
+        .map((s) => String(s || '').trim().slice(0, 200))
+        .filter(Boolean)
+        .slice(0, 10);
+    }
+    if (Array.isArray(body.digest.dailyEpigraphs)) {
+      d.dailyEpigraphs = body.digest.dailyEpigraphs
         .map((s) => String(s || '').trim().slice(0, 200))
         .filter(Boolean)
         .slice(0, 10);
@@ -385,6 +394,9 @@ export async function saveAdminSiteSettings(db, patch, { replaceOverrides = fals
   }
   if (patch?.digest && Object.prototype.hasOwnProperty.call(patch.digest, 'epigraphs')) {
     next.digest = { ...(next.digest || {}), epigraphs: patch.digest.epigraphs };
+  }
+  if (patch?.digest && Object.prototype.hasOwnProperty.call(patch.digest, 'dailyEpigraphs')) {
+    next.digest = { ...(next.digest || {}), dailyEpigraphs: patch.digest.dailyEpigraphs };
   }
 
   await db

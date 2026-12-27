@@ -1,5 +1,5 @@
 import { authenticateRequest, jsonResponse } from '../../../_lib/auth.js';
-import { buildWeeklyDigest } from '../../../_lib/digest.js';
+import { buildWeeklyDigest, normalizeDigestType } from '../../../_lib/digest.js';
 import { getDigestBrandHost, getSiteName, getSiteOrigin } from '../../../_lib/site-config.js';
 import { getRuntimeSiteSettings } from '../../../_lib/site-settings.js';
 
@@ -10,7 +10,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: '未登录或登录已过期' }, 401);
   }
   if (auth.user.role !== 'admin') {
-    return jsonResponse({ error: '仅管理员可生成内容周报' }, 403);
+    return jsonResponse({ error: '仅管理员可生成周报或日报预览' }, 403);
   }
 
   let body;
@@ -20,6 +20,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: '请求格式无效' }, 400);
   }
 
+  const type = normalizeDigestType(body?.type);
   const startDate = String(body?.startDate || '').trim();
   const endDate = String(body?.endDate || '').trim();
   const scope = body?.scope === 'public' ? 'public' : 'all';
@@ -31,6 +32,7 @@ export async function onRequestPost(context) {
     const origin = getSiteOrigin(env, request, liveCfg);
 
     const digest = await buildWeeklyDigest(env.DB, {
+      type,
       startDate,
       endDate,
       scope,
@@ -42,6 +44,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({
       ok: true,
+      type,
       summary: digest.summary,
       authors: digest.authors,
       daily: digest.daily,
@@ -52,6 +55,6 @@ export async function onRequestPost(context) {
       html: digest.html,
     });
   } catch (err) {
-    return jsonResponse({ error: err?.message || '生成周报预览失败' }, 400);
+    return jsonResponse({ error: err?.message || `生成${type === 'daily' ? '日报' : '周报'}预览失败` }, 400);
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'nian-write-v82';
+const CACHE_VERSION = 'nian-write-v83';
 const SHELL_CACHE_VERSION = CACHE_VERSION.replace(/^nian-write-/, 'nian-shell-');
 
 const WRITE_SHELL_ASSETS = [

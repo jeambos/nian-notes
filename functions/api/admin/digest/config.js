@@ -1,8 +1,10 @@
 import { authenticateRequest, jsonResponse } from '../../../_lib/auth.js';
 import {
+  computeNextDailyScheduledPreview,
   computeNextScheduledPreview,
   getDigestConfig,
   listWeeklyReportHistory,
+  normalizeDigestType,
   resolveConfigRecipients,
   saveDigestConfig,
 } from '../../../_lib/digest.js';
@@ -15,23 +17,30 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: '未登录或登录已过期' }, 401);
   }
   if (auth.user.role !== 'admin') {
-    return jsonResponse({ error: '仅管理员可管理内容周报' }, 403);
+    return jsonResponse({ error: '仅管理员可管理周报与日报' }, 403);
   }
 
-  const [{ config, users }, history] = await Promise.all([
-    getDigestConfig(env.DB),
-    listWeeklyReportHistory(env.DB, 12),
+  const [{ config, users }, { config: dailyConfig }, history] = await Promise.all([
+    getDigestConfig(env.DB, 'weekly'),
+    getDigestConfig(env.DB, 'daily'),
+    listWeeklyReportHistory(env.DB, 20),
   ]);
 
+  const now = Date.now();
   return jsonResponse({
     config,
     resolvedRecipients: resolveConfigRecipients(config, users),
-    authors: users,
-    emailEnabled: isEmailConfigured(env),
-    nextScheduled: computeNextScheduledPreview(Date.now(), {
+    nextScheduled: computeNextScheduledPreview(now, {
       weekday: config.scheduleWeekday,
       hour: config.scheduleHour,
     }),
+    dailyConfig,
+    dailyResolvedRecipients: resolveConfigRecipients(dailyConfig, users),
+    dailyNextScheduled: computeNextDailyScheduledPreview(now, {
+      hour: dailyConfig.scheduleHour,
+    }),
+    authors: users,
+    emailEnabled: isEmailConfigured(env),
     history,
   });
 }
@@ -43,7 +52,7 @@ export async function onRequestPut(context) {
     return jsonResponse({ error: '未登录或登录已过期' }, 401);
   }
   if (auth.user.role !== 'admin') {
-    return jsonResponse({ error: '仅管理员可修改内容周报设置' }, 403);
+    return jsonResponse({ error: '仅管理员可修改周报与日报设置' }, 403);
   }
 
   let body;
@@ -53,18 +62,38 @@ export async function onRequestPut(context) {
     return jsonResponse({ error: '请求格式无效' }, 400);
   }
 
+  const digestType = normalizeDigestType(body?.type);
+  const label = digestType === 'daily' ? '日报' : '周报';
+
   try {
-    const { config, users } = await saveDigestConfig(env.DB, {
-      enabled: typeof body?.enabled === 'boolean' ? body.enabled : undefined,
-      scope: body?.scope,
-      scheduleWeekday: body?.scheduleWeekday,
-      scheduleHour: body?.scheduleHour,
-      recipientUserIds: Array.isArray(body?.recipientUserIds) ? body.recipientUserIds : undefined,
-      extraRecipients: body?.extraRecipients !== undefined ? body.extraRecipients : undefined,
-    });
+    const { config, users } = await saveDigestConfig(
+      env.DB,
+      {
+        enabled: typeof body?.enabled === 'boolean' ? body.enabled : undefined,
+        scope: body?.scope,
+        scheduleWeekday: body?.scheduleWeekday,
+        scheduleHour: body?.scheduleHour,
+        recipientUserIds: Array.isArray(body?.recipientUserIds) ? body.recipientUserIds : undefined,
+        extraRecipients: body?.extraRecipients !== undefined ? body.extraRecipients : undefined,
+      },
+      digestType
+    );
+
+    if (digestType === 'daily') {
+      return jsonResponse({
+        ok: true,
+        type: 'daily',
+        dailyConfig: config,
+        dailyResolvedRecipients: resolveConfigRecipients(config, users),
+        dailyNextScheduled: computeNextDailyScheduledPreview(Date.now(), {
+          hour: config.scheduleHour,
+        }),
+      });
+    }
 
     return jsonResponse({
       ok: true,
+      type: 'weekly',
       config,
       resolvedRecipients: resolveConfigRecipients(config, users),
       nextScheduled: computeNextScheduledPreview(Date.now(), {
@@ -73,6 +102,6 @@ export async function onRequestPut(context) {
       }),
     });
   } catch (err) {
-    return jsonResponse({ error: err?.message || '保存周报设置失败' }, 400);
+    return jsonResponse({ error: err?.message || `保存${label}设置失败` }, 400);
   }
 }
